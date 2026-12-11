@@ -23,7 +23,7 @@ export const COMPOSE_PROJECT = 'mailhub-e2e';
 export const COMPOSE_FILE = path.join(E2E_DIR, 'docker-compose.yml');
 
 /** Host ports exposed by docker-compose.yml (must match that file). */
-export const PG_PORT = 5433;
+export const PG_PORT = 5435;
 export const MINIO_PORT = 9100;
 
 /** The portal backend + SPA (baseURL — the SPA is same-origin). */
