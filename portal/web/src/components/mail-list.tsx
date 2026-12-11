@@ -215,7 +215,7 @@ export function MailList(props: Props) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Search + toolbar (Outlook-style, single row above the list) */}
-      <div className="flex items-center gap-1 border-b px-3 py-2.5">
+      <div className="flex items-center gap-1.5 border-b border-joy-border px-3 py-2">
         {selectionMode ? (
           <>
             <input
@@ -223,15 +223,15 @@ export function MailList(props: Props) {
               checked={allChecked}
               onChange={() => (allChecked ? onClearSelection() : onSelectAll())}
               aria-label="Select all on this page"
-              className="ml-1 size-4 accent-primary"
+              className="ml-1 size-4 accent-joy-accent outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
             />
-            <span className="ml-1 text-xs font-medium" aria-live="polite">
+            <span className="ml-1 text-xs font-medium text-joy-fg tabular-nums" aria-live="polite">
               {selectedIds.size} selected
             </span>
             <div className="ml-auto flex items-center gap-1">
               <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 aria-label="Star selected"
                 title="Star selected"
                 disabled={selectedItems.length === 0}
@@ -241,7 +241,7 @@ export function MailList(props: Props) {
               </Button>
               <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 aria-label="Unstar selected"
                 title="Unstar selected"
                 disabled={selectedItems.length === 0}
@@ -251,18 +251,18 @@ export function MailList(props: Props) {
               </Button>
               <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 aria-label="Delete selected"
                 title="Delete selected"
                 disabled={selectedItems.length === 0}
-                className="text-muted-foreground hover:text-destructive"
+                className="text-joy-muted hover:text-joy-err-text"
                 onClick={() => setPendingDelete(selectedItems)}
               >
                 <Trash2 className="size-4" />
               </Button>
               <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 aria-label="Cancel selection"
                 title="Cancel selection"
                 onClick={onToggleSelectionMode}
@@ -276,7 +276,7 @@ export function MailList(props: Props) {
             <div className="relative flex-1">
               <Search
                 aria-hidden
-                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-joy-muted"
               />
               <Input
                 type="search"
@@ -284,7 +284,7 @@ export function MailList(props: Props) {
                 onChange={(e) => onQueryChange(e.target.value)}
                 placeholder="Search mail…"
                 aria-label="Search mail"
-                className="pl-9"
+                className="pl-8"
               />
             </div>
 
@@ -293,10 +293,10 @@ export function MailList(props: Props) {
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   aria-label="Filter"
                   title="Filter"
-                  className={cn(filterActive && 'text-primary')}
+                  className={cn(filterActive && 'bg-joy-accent-soft text-joy-accent-text')}
                 >
                   <ListFilter className="size-4" />
                 </Button>
@@ -335,7 +335,7 @@ export function MailList(props: Props) {
             {/* Sort */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="Sort" title="Sort">
+                <Button variant="ghost" size="icon" aria-label="Sort" title="Sort">
                   <ArrowUpDown className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -354,7 +354,7 @@ export function MailList(props: Props) {
             {/* Multi-select */}
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label="Select messages"
               title="Select messages"
               onClick={onToggleSelectionMode}
@@ -386,7 +386,7 @@ export function MailList(props: Props) {
               aria-activedescendant={activeDescId}
               tabIndex={0}
               onKeyDown={handleKeyDown}
-              className="divide-y outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              className="divide-y divide-joy-border outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-joy-focus"
             >
               {items.map((item, index) => (
                 <div key={item.id} data-index={index}>
@@ -413,7 +413,7 @@ export function MailList(props: Props) {
 
       {/* Footer: collapse control (always, desktop) + pagination (when results exist) */}
       {(canCollapse || (!isError && items.length > 0)) && (
-        <div className="flex items-center gap-2 border-t px-2 py-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2 border-t border-joy-border px-2 py-2 text-xs text-joy-muted">
           {canCollapse && (
             <Button
               variant="ghost"
@@ -433,8 +433,7 @@ export function MailList(props: Props) {
               <div className="ml-auto flex items-center gap-1">
                 <Button
                   variant="outline"
-                  size="icon"
-                  className="size-7"
+                  size="icon-sm"
                   disabled={page <= 1}
                   onClick={() => onPageChange(page - 1)}
                   aria-label="Previous page"
@@ -446,8 +445,7 @@ export function MailList(props: Props) {
                 </span>
                 <Button
                   variant="outline"
-                  size="icon"
-                  className="size-7"
+                  size="icon-sm"
                   disabled={page >= totalPages}
                   onClick={() => onPageChange(page + 1)}
                   aria-label="Next page"
@@ -481,7 +479,7 @@ export function MailList(props: Props) {
             <Button variant="outline" onClick={() => setPendingDelete(null)} disabled={deleting}>
               Cancel
             </Button>
-            <Button variant="destructive" onClick={confirmDelete} disabled={deleting}>
+            <Button variant="destructive-solid" onClick={confirmDelete} disabled={deleting}>
               {deleting ? 'Deleting…' : 'Delete'}
             </Button>
           </DialogFooter>

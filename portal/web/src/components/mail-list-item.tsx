@@ -1,6 +1,7 @@
 import { Ban, Download, MoreVertical, Paperclip, ShieldAlert, Star, Trash2 } from 'lucide-react';
 import type { MailListItem } from '@mailhub/shared';
 import { Highlight } from '@/components/highlight';
+import { Badge } from '@/components/ui/badge';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -72,10 +73,10 @@ export function MailListRow({
       tabIndex={-1}
       onClick={selectionMode ? onToggleSelect : onClick}
       className={cn(
-        'group/row flex w-full cursor-pointer gap-3 border-l-2 px-4 py-3 text-left transition-colors focus:outline-none',
-        isSelected ? 'border-l-primary bg-accent' : 'border-l-transparent hover:bg-muted/60',
-        isActive && 'ring-1 ring-ring/50 ring-inset',
-        selectionMode && isChecked && 'bg-primary/5',
+        'group/row flex w-full cursor-pointer gap-3 px-4 py-3 text-left transition-colors outline-none',
+        isSelected ? 'bg-joy-selected' : 'hover:bg-joy-hover',
+        isActive && 'ring-1 ring-joy-focus/60 ring-inset',
+        selectionMode && isChecked && 'bg-joy-accent-soft',
       )}
     >
       {selectionMode && (
@@ -85,13 +86,13 @@ export function MailListRow({
           onChange={onToggleSelect}
           onClick={(e) => e.stopPropagation()}
           aria-label={`Select mail from ${display}`}
-          className="mt-2.5 size-4 shrink-0 accent-primary"
+          className="mt-2.5 size-4 shrink-0 accent-joy-accent outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
         />
       )}
 
       <span
         aria-hidden
-        className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+        className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-joy-on-accent"
         style={{ backgroundColor: colorFromString(item.fromAddr) }}
       >
         {initials(item.fromName, item.fromAddr)}
@@ -99,32 +100,32 @@ export function MailListRow({
 
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-2">
-          <span className={cn('truncate text-sm', isSelected ? 'font-semibold' : 'font-medium')}>
+          <span className={cn('truncate text-sm text-joy-fg', isSelected ? 'font-semibold' : 'font-medium')}>
             <Highlight text={display} query={query} />
           </span>
-          <time dateTime={when} className="shrink-0 text-xs text-muted-foreground">
+          <time dateTime={when} className="shrink-0 text-xs text-joy-muted tabular-nums">
             {formatListDate(when)}
           </time>
         </span>
 
-        <span className="mt-0.5 block truncate text-sm text-foreground/90">
+        <span className="mt-0.5 block truncate text-sm text-joy-fg-secondary">
           {item.subject ? (
             <Highlight text={item.subject} query={query} />
           ) : (
-            <span className="italic text-muted-foreground">(no subject)</span>
+            <span className="italic text-joy-muted">(no subject)</span>
           )}
         </span>
 
         <span className="mt-0.5 flex items-center gap-2">
-          <span className="truncate text-xs text-muted-foreground">{item.snippet || ' '}</span>
+          <span className="truncate text-xs text-joy-muted">{item.snippet || ' '}</span>
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             {item.hasAttachments && (
-              <Paperclip aria-label="Has attachments" className="size-3.5 text-muted-foreground" />
+              <Paperclip aria-label="Has attachments" className="size-3.5 text-joy-muted" />
             )}
             {item.isSpam && (
-              <span className="inline-flex items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
+              <Badge variant="err">
                 <ShieldAlert className="size-3" aria-hidden /> Spam
-              </span>
+              </Badge>
             )}
           </span>
         </span>
@@ -142,10 +143,10 @@ export function MailListRow({
             onToggleFavorite(item.id, !item.isFavorite);
           }}
           className={cn(
-            'rounded p-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'rounded-sm p-1 transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus',
             item.isFavorite
-              ? 'text-amber-500'
-              : 'text-muted-foreground/40 opacity-0 hover:text-amber-500 group-hover/row:opacity-100 focus-visible:opacity-100',
+              ? 'text-joy-warn'
+              : 'text-joy-faint opacity-0 hover:text-joy-warn group-hover/row:opacity-100 focus-visible:opacity-100',
           )}
         >
           <Star className={cn('size-4', item.isFavorite && 'fill-current')} aria-hidden />
@@ -157,14 +158,14 @@ export function MailListRow({
               type="button"
               aria-label="More actions"
               onClick={(e) => e.stopPropagation()}
-              className="rounded p-1 text-muted-foreground/60 opacity-0 transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/row:opacity-100 data-[state=open]:opacity-100"
+              className="rounded-sm p-1 text-joy-muted opacity-0 transition-colors outline-none hover:bg-joy-hover hover:text-joy-fg focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus group-hover/row:opacity-100 data-[state=open]:opacity-100"
             >
               <MoreVertical className="size-4" aria-hidden />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
             <DropdownMenuItem onSelect={() => onToggleFavorite(item.id, !item.isFavorite)}>
-              <Star className={cn('size-4', item.isFavorite && 'fill-current text-amber-500')} />
+              <Star className={cn('size-4', item.isFavorite && 'fill-current text-joy-warn')} />
               {item.isFavorite ? 'Remove star' : 'Star'}
             </DropdownMenuItem>
             <DropdownMenuItem asChild>

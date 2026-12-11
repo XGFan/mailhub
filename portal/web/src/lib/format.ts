@@ -65,5 +65,5 @@ export function colorFromString(input: string): string {
     hash = input.charCodeAt(i) + ((hash << 5) - hash);
   }
   const hue = Math.abs(hash) % 360;
-  return `hsl(${hue} 52% 42%)`;
+  return `hsl(${hue} 52% 42%)`; // joy-allow: per-sender deterministic avatar background hue
 }

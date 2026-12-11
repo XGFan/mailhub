@@ -20,7 +20,7 @@ export function MailHtmlView({ html, allowRemote, subject }: Props) {
       sandbox=""
       referrerPolicy="no-referrer"
       srcDoc={srcDoc}
-      className="h-full w-full border-0 bg-white"
+      className="h-full w-full border-0 bg-white" // joy-allow: sandboxed HTML mail canvas stays white to match email document styles
     />
   );
 }

@@ -17,7 +17,7 @@ export function MailAttachments({ attachments }: { attachments: Attachment[] }) 
 
   return (
     <div>
-      <h2 className="mb-2 text-xs font-medium text-muted-foreground">
+      <h2 className="mb-2 text-xs font-medium text-joy-muted">
         {files.length} attachment{files.length === 1 ? '' : 's'}
       </h2>
       <ul className="flex flex-wrap gap-2">
@@ -28,14 +28,14 @@ export function MailAttachments({ attachments }: { attachments: Attachment[] }) 
               <a
                 href={api.attachmentUrl(a.id)}
                 download
-                className="flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex items-center gap-2 rounded-md border border-joy-border bg-joy-surface px-3 py-2 text-sm text-joy-fg transition-colors outline-none hover:bg-joy-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
               >
-                <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                <Icon aria-hidden className="size-4 shrink-0 text-joy-muted" />
                 <span className="max-w-[220px] truncate">{a.filename || 'attachment'}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">
+                <span className="shrink-0 text-xs text-joy-muted tabular-nums">
                   {formatBytes(a.sizeBytes)}
                 </span>
-                <Download aria-hidden className="size-3.5 text-muted-foreground" />
+                <Download aria-hidden className="size-3.5 text-joy-muted" />
               </a>
             </li>
           );

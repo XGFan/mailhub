@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import { useTheme } from 'next-themes';
 
-/** Page background per theme — mirrors `--background` in index.css. */
-const THEME_COLORS = { light: '#ffffff', dark: '#0a0a0a' } as const;
+/** Page background per theme — mirrors `--joy-bg` in styles/joy/tokens.css. */
+const THEME_COLORS = { light: '#ffffff', dark: '#0f1011' } as const; // joy-allow: meta[name="theme-color"] requires literal hex values matching --joy-bg
 
 /**
  * Keep `<meta name="theme-color">` (the installed app's title/status bar) in

@@ -41,7 +41,7 @@ export function SettingsDialog({ showRemoteImages, onShowRemoteImagesChange }: P
           <Settings className="size-4" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-[480px]">
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
@@ -49,12 +49,12 @@ export function SettingsDialog({ showRemoteImages, onShowRemoteImagesChange }: P
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
+        <div className="flex items-start justify-between gap-4 rounded-lg border border-joy-border p-4">
           <div className="space-y-1">
-            <label htmlFor="show-remote-images" className="text-sm font-medium">
+            <label htmlFor="show-remote-images" className="text-sm font-medium text-joy-fg">
               Show remote images
             </label>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-joy-muted">
               Load externally-hosted images in HTML mail. This reveals your IP to senders and can
               confirm your address to trackers. Images are fetched by your browser only, never the
               server.
@@ -113,10 +113,10 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
   }
 
   return (
-    <div className="space-y-3 rounded-lg border p-4">
+    <div className="space-y-3 rounded-lg border border-joy-border p-4">
       <div className="space-y-1">
-        <h3 className="text-sm font-medium">Blocked senders</h3>
-        <p className="text-xs text-muted-foreground">
+        <h3 className="text-sm font-semibold text-joy-fg">Blocked senders</h3>
+        <p className="text-xs text-joy-muted">
           Incoming mail from a blocked address or domain is dropped at ingest. Already-archived mail
           is not affected.
         </p>
@@ -127,8 +127,6 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
           type="single"
           value={ruleType}
           onValueChange={(v) => v && setRuleType(v as BlockRuleType)}
-          variant="outline"
-          size="sm"
           aria-label="Rule type"
           className="shrink-0"
         >
@@ -144,31 +142,31 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
           placeholder={ruleType === 'address' ? 'name@example.com' : 'example.com'}
           aria-label="Address or domain to block"
           aria-invalid={formError ? true : undefined}
-          className="h-8 flex-1"
+          className="flex-1"
         />
-        <Button type="submit" size="sm" disabled={submitting || !value.trim()}>
+        <Button type="submit" disabled={submitting || !value.trim()}>
           Add
         </Button>
       </form>
-      {formError && <p className="text-xs text-destructive">{formError}</p>}
+      {formError && <p className="text-xs text-joy-err-text">{formError}</p>}
 
       {isLoading ? (
-        <p className="text-xs text-muted-foreground">Loading…</p>
+        <p className="text-xs text-joy-muted">Loading…</p>
       ) : error ? (
-        <p className="text-xs text-destructive">{error}</p>
+        <p className="text-xs text-joy-err-text">{error}</p>
       ) : rules.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No blocked senders yet.</p>
+        <p className="text-xs text-joy-muted">No blocked senders yet.</p>
       ) : (
-        <ul className="space-y-1">
+        <ul className="divide-y divide-joy-border">
           {rules.map((rule) => (
             <li
               key={rule.id}
-              className="flex items-center gap-2 rounded-md border px-2 py-1 text-sm"
+              className="flex min-h-(--joy-row) items-center gap-2 py-1 text-sm"
             >
-              <Badge variant="secondary" className="shrink-0 text-[10px] uppercase">
+              <Badge variant="secondary" className="shrink-0 uppercase">
                 {rule.ruleType}
               </Badge>
-              <span className="min-w-0 flex-1 truncate" title={rule.value}>
+              <span className="min-w-0 flex-1 truncate text-joy-fg" title={rule.value}>
                 {rule.value}
               </span>
               <Button
@@ -176,7 +174,7 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`Remove block rule ${rule.value}`}
-                className="shrink-0 text-muted-foreground hover:text-destructive"
+                className="shrink-0 text-joy-muted hover:text-joy-err-text"
                 onClick={() => void handleRemove(rule.id)}
               >
                 <Trash2 className="size-4" />
@@ -205,14 +203,17 @@ function ApiKeySection({ onSaved }: { onSaved: () => void }) {
   }
 
   return (
-    <div className="space-y-2 rounded-lg border p-4">
+    <div className="space-y-2 rounded-lg border border-joy-border p-4">
       <div className="space-y-1">
-        <label htmlFor="api-key" className="text-sm font-medium">
+        <label htmlFor="api-key" className="text-sm font-semibold text-joy-fg">
           API key
         </label>
-        <p className="text-xs text-muted-foreground">
-          Stored only in this browser and sent as the <code>X-API-Key</code> header. Needed only
-          when the server has API keys enabled; leave blank otherwise.
+        <p className="text-xs text-joy-muted">
+          Stored only in this browser and sent as the{' '}
+          <code className="rounded-sm bg-joy-code-inline-bg px-1 py-0.5 font-mono text-(length:--joy-code)">
+            X-API-Key
+          </code>{' '}
+          header. Needed only when the server has API keys enabled; leave blank otherwise.
         </p>
       </div>
       <form onSubmit={handleSave} className="flex items-center gap-2">
@@ -226,13 +227,13 @@ function ApiKeySection({ onSaved }: { onSaved: () => void }) {
           }}
           placeholder="Paste your API key"
           autoComplete="off"
-          className="h-8 flex-1"
+          className="flex-1"
         />
-        <Button type="submit" size="sm">
+        <Button type="submit">
           Save
         </Button>
       </form>
-      {saved && <p className="text-xs text-muted-foreground">Saved.</p>}
+      {saved && <p className="text-xs text-joy-ok-text">Saved.</p>}
     </div>
   );
 }

@@ -14,7 +14,7 @@ export function Highlight({ text, query }: { text: string; query: string }): Rea
     i % 2 === 1 ? (
       <mark
         key={i}
-        className="rounded-[2px] bg-yellow-200 px-0.5 text-yellow-950 dark:bg-yellow-400/30 dark:text-yellow-100"
+        className="rounded-sm bg-joy-warn-soft px-0.5 text-joy-warn-text"
       >
         {part}
       </mark>

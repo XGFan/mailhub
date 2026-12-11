@@ -140,38 +140,38 @@ export function MailDetailPane({
     <Frame isMobile={isMobile} onBack={onBack}>
       <div className="flex h-full min-h-0 flex-col">
         {/* Header */}
-        <div className="space-y-3 border-b px-5 py-4">
+        <div className="space-y-3 border-b border-joy-border px-5 py-4">
           <div className="flex items-start justify-between gap-3">
-            <h1 className="min-w-0 flex-1 break-words text-lg font-semibold leading-snug">
-              {data.subject || <span className="italic text-muted-foreground">(no subject)</span>}
+            <h1 className="min-w-0 flex-1 break-words text-(length:--joy-title-lg) leading-(--joy-title-lg-leading) font-semibold tracking-[-0.01em] text-joy-fg">
+              {data.subject || <span className="italic text-joy-muted">(no subject)</span>}
             </h1>
             <div className="flex shrink-0 items-center gap-1">
               <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 onClick={handleToggleFavorite}
                 aria-label={isFavorite ? 'Unstar' : 'Star'}
                 aria-pressed={isFavorite}
                 title={isFavorite ? 'Remove from Starred' : 'Add to Starred'}
-                className={cn(isFavorite && 'text-amber-500')}
+                className={cn(isFavorite && 'text-joy-warn')}
               >
                 <Star className={cn('size-4', isFavorite && 'fill-current')} />
               </Button>
-              <a href={api.rawUrl(data.id)} download aria-label="Download original .eml">
-                <Button variant="outline" size="sm" aria-label="Download original .eml">
+              <Button asChild variant="outline">
+                <a href={api.rawUrl(data.id)} download aria-label="Download original .eml">
                   <Download className="size-4" />
                   <span className="hidden sm:inline">Download .eml</span>
-                </Button>
-              </a>
+                </a>
+              </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     disabled={!data.fromAddr}
                     aria-label="Block sender"
                     title="Block sender"
-                    className="text-muted-foreground hover:text-destructive"
+                    className="text-joy-muted hover:text-joy-err-text"
                   >
                     <Ban className="size-4" />
                   </Button>
@@ -189,11 +189,11 @@ export function MailDetailPane({
               </DropdownMenu>
               <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 onClick={() => setConfirmOpen(true)}
                 aria-label="Delete message"
                 title="Delete message"
-                className="text-muted-foreground hover:text-destructive"
+                className="text-joy-muted hover:text-joy-err-text"
               >
                 <Trash2 className="size-4" />
               </Button>
@@ -202,31 +202,31 @@ export function MailDetailPane({
           <div className="flex items-center gap-3">
             <span
               aria-hidden
-              className="flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white"
+              className="flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-joy-on-accent"
               style={{ backgroundColor: colorFromString(data.fromAddr) }}
             >
               {initials(data.fromName, data.fromAddr)}
             </span>
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="flex items-center gap-2">
-                <span className="truncate text-sm font-medium">{display}</span>
+                <span className="truncate text-sm font-medium text-joy-fg">{display}</span>
                 {isFavorite && (
                   <Star
-                    className="size-3.5 shrink-0 fill-current text-amber-500"
+                    className="size-3.5 shrink-0 fill-current text-joy-warn"
                     aria-label="Starred"
                   />
                 )}
                 {data.isSpam && (
-                  <Badge variant="destructive" className="gap-1">
+                  <Badge variant="err" className="gap-1">
                     <ShieldAlert className="size-3" aria-hidden /> Spam
                   </Badge>
                 )}
               </div>
-              <div className="truncate text-xs text-muted-foreground">
+              <div className="truncate text-xs text-joy-muted">
                 {data.fromName ? `${data.fromAddr} · ` : ''}to {data.toAddr}
               </div>
               {data.replyToAddr && (
-                <div className="truncate text-xs text-muted-foreground">
+                <div className="truncate text-xs text-joy-muted">
                   Reply-To:{' '}
                   {data.replyToName
                     ? `${data.replyToName} <${data.replyToAddr}>`
@@ -234,12 +234,12 @@ export function MailDetailPane({
                 </div>
               )}
               {data.envelopeFrom && (
-                <div className="truncate text-xs text-muted-foreground/80">
+                <div className="truncate text-xs text-joy-muted">
                   Return-Path: {data.envelopeFrom}
                 </div>
               )}
             </div>
-            <time dateTime={when} className="shrink-0 text-right text-xs text-muted-foreground">
+            <time dateTime={when} className="shrink-0 text-right text-xs text-joy-muted tabular-nums">
               {formatFullDate(when)}
             </time>
           </div>
@@ -247,15 +247,15 @@ export function MailDetailPane({
 
         {/* Remote-image notice */}
         {hasHtml && !allowRemote && (
-          <div className="flex items-center justify-between gap-3 border-b bg-muted/40 px-5 py-2 text-xs">
-            <span className="flex items-center gap-2 text-muted-foreground">
+          <div className="flex items-center justify-between gap-3 border-b border-joy-border bg-joy-bg-subtle px-5 py-2 text-xs text-joy-muted">
+            <span className="flex items-center gap-2">
               <ImageOff className="size-4 shrink-0" aria-hidden />
               Remote images are blocked to protect your privacy.
             </span>
             <Button
-              variant="secondary"
+              variant="outline"
               size="sm"
-              className="h-7 shrink-0"
+              className="shrink-0"
               onClick={() => setRemoteOverride(true)}
             >
               <ImageIcon className="size-3.5" aria-hidden /> Load images
@@ -271,11 +271,11 @@ export function MailDetailPane({
             <ScrollArea className="h-full">
               <div className="px-5 py-4">
                 {data.textBody ? (
-                  <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-foreground/90">
+                  <pre className="whitespace-pre-wrap break-words font-sans text-md text-joy-fg">
                     {data.textBody}
                   </pre>
                 ) : (
-                  <p className="text-sm italic text-muted-foreground">
+                  <p className="text-sm italic text-joy-muted">
                     This message has no readable content.
                   </p>
                 )}
@@ -286,7 +286,7 @@ export function MailDetailPane({
 
         {/* Attachments */}
         {data.attachments.some((a) => !a.isInline) && (
-          <div className="border-t px-5 py-3">
+          <div className="border-t border-joy-border px-5 py-3">
             <MailAttachments attachments={data.attachments} />
           </div>
         )}
@@ -305,7 +305,7 @@ export function MailDetailPane({
             <Button variant="outline" onClick={() => setConfirmOpen(false)} disabled={deleting}>
               Cancel
             </Button>
-            <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
+            <Button variant="destructive-solid" onClick={handleDelete} disabled={deleting}>
               {deleting ? 'Deleting…' : 'Delete'}
             </Button>
           </DialogFooter>
@@ -327,7 +327,7 @@ function Frame({
   return (
     <article className="flex h-full min-h-0 flex-col" aria-label="Message">
       {isMobile && (
-        <div className="flex items-center border-b px-2 py-2">
+        <div className="flex items-center border-b border-joy-border px-2 py-2">
           <Button variant="ghost" size="sm" onClick={onBack}>
             <ArrowLeft className="size-4" /> Back
           </Button>

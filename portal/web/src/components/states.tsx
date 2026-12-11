@@ -17,12 +17,12 @@ function CenteredState({
 }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-6 py-16 text-center">
-      <div className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+      <div className="flex size-12 items-center justify-center rounded-full bg-joy-hover text-joy-muted">
         {icon}
       </div>
       <div className="space-y-1">
-        <h3 className="text-sm font-medium">{title}</h3>
-        <p className="mx-auto max-w-xs text-sm text-muted-foreground">{description}</p>
+        <h3 className="text-sm font-semibold text-joy-fg">{title}</h3>
+        <p className="mx-auto max-w-xs text-sm text-joy-muted">{description}</p>
       </div>
       {action}
     </div>
@@ -54,7 +54,7 @@ export function NoResultsState({ query }: { query: string }) {
 export function ErrorState({ message, onRetry }: { message?: string | null; onRetry?: () => void }) {
   return (
     <CenteredState
-      icon={<AlertTriangle className="size-6 text-destructive" />}
+      icon={<AlertTriangle className="size-6 text-joy-err" />}
       title="Something went wrong"
       description={message || 'Could not reach the portal. Check your connection and try again.'}
       action={
@@ -84,7 +84,7 @@ export function ListSkeleton({ rows = 9 }: { rows?: number }) {
       <span role="status" aria-live="polite" className="sr-only">
         Loading messages…
       </span>
-      <div className="divide-y" aria-hidden="true">
+      <div className="divide-y divide-joy-border" aria-hidden="true">
         {Array.from({ length: rows }).map((_, i) => (
           <div key={i} className="flex gap-3 px-4 py-3">
             <Skeleton className="size-9 shrink-0 rounded-full" />

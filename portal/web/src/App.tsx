@@ -205,7 +205,7 @@ export default function App() {
     // `overflow-hidden` keeps the document itself from ever scrolling sideways:
     // without it an over-wide pane pushes the (100%-wide) header and toolbars
     // off-screen too, not just the mail body.
-    <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-background text-foreground">
+    <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-joy-bg text-joy-fg">
       <AppHeader
         onFetchNow={handleFetchNow}
         isFetching={isFetching}
@@ -216,13 +216,13 @@ export default function App() {
       <main className={cn('flex min-h-0 flex-1', resizing && 'select-none')}>
         {/* Slim rail with the expand control when the list is collapsed (desktop). */}
         {desktopCollapsed && (
-          <div className="flex w-10 shrink-0 flex-col items-center justify-end border-r bg-muted/20 py-2">
+          <div className="flex w-10 shrink-0 flex-col items-center justify-end border-r border-joy-border bg-joy-bg-subtle py-2">
             <button
               type="button"
               onClick={toggleListCollapsed}
               aria-label="Expand list"
               title="Expand list"
-              className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="flex size-(--joy-control) items-center justify-center rounded-md text-joy-fg-secondary transition-colors outline-none hover:bg-joy-hover hover:text-joy-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
             >
               <PanelLeftOpen className="size-4" aria-hidden />
             </button>
@@ -234,7 +234,7 @@ export default function App() {
           aria-label="Message list"
           style={!isMobile && !desktopCollapsed ? { width } : undefined}
           className={cn(
-            'min-h-0 min-w-0 flex-col border-r',
+            'min-h-0 min-w-0 flex-col border-r border-joy-border bg-joy-bg-subtle',
             isMobile ? 'w-full' : 'shrink-0',
             showList && !desktopCollapsed ? 'flex' : 'hidden',
           )}
@@ -294,8 +294,8 @@ export default function App() {
             onPointerDown={startResize}
             onKeyDown={onSeparatorKeyDown}
             className={cn(
-              'w-1 shrink-0 cursor-col-resize bg-border/60 transition-colors hover:bg-primary/50 focus:outline-none focus-visible:bg-primary',
-              resizing && 'bg-primary',
+              'w-1 shrink-0 cursor-col-resize bg-transparent transition-colors outline-none hover:bg-joy-accent/50 focus-visible:bg-joy-focus focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-joy-focus',
+              resizing && 'bg-joy-accent',
             )}
           />
         )}
@@ -303,7 +303,7 @@ export default function App() {
         <section
           aria-label="Reading pane"
           className={cn(
-            'min-h-0 min-w-0 flex-1',
+            'min-h-0 min-w-0 flex-1 bg-joy-bg',
             showDetail ? 'flex' : 'hidden',
             resizing && 'pointer-events-none',
           )}

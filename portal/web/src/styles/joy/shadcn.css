@@ -1,0 +1,92 @@
+/* joy-design — 由 scripts/build.mjs 从 tokens/*.json 生成，勿手改 */
+/* 接在 tokens.css 之后；替换项目 index.css 里 shadcn 自带的 :root 与 .dark 两块，@theme inline 保留。
+ * --radius 取 8px，于是 rounded-md = 6px（控件）、rounded-sm = 4px、rounded-lg = 8px，与 joy 圆角一致。
+ * 尺寸（h-9 等）写死在组件类名里，变量改不到，压到 joy-control 要改组件，见 docs/design-language.md。 */
+:root,
+:host,
+[data-theme],
+.light,
+.dark {
+  --radius: var(--joy-radius-lg);
+  --background: var(--joy-bg);
+  --foreground: var(--joy-fg);
+  --card: var(--joy-surface);
+  --card-foreground: var(--joy-fg);
+  --popover: var(--joy-surface);
+  --popover-foreground: var(--joy-fg);
+  --primary: var(--joy-accent);
+  --primary-foreground: var(--joy-on-accent);
+  --secondary: var(--joy-hover);
+  --secondary-foreground: var(--joy-fg);
+  --muted: var(--joy-bg-subtle);
+  --muted-foreground: var(--joy-muted);
+  --accent: var(--joy-hover);
+  --accent-foreground: var(--joy-fg);
+  --destructive: var(--joy-err-fill);
+  --border: var(--joy-border);
+  --input: var(--joy-border-strong);
+  --ring: var(--joy-focus);
+  --chart-1: var(--joy-accent);
+  --chart-2: var(--joy-info);
+  --chart-3: var(--joy-ok);
+  --chart-4: var(--joy-warn);
+  --chart-5: var(--joy-err);
+  --sidebar: var(--joy-bg-subtle);
+  --sidebar-foreground: var(--joy-fg);
+  --sidebar-primary: var(--joy-accent);
+  --sidebar-primary-foreground: var(--joy-on-accent);
+  --sidebar-accent: var(--joy-selected);
+  --sidebar-accent-foreground: var(--joy-fg);
+  --sidebar-border: var(--joy-border);
+  --sidebar-ring: var(--joy-focus);
+}
+
+/* Tailwind 主题：字体、界面字号、投影，joy 颜色工具类（bg-joy-*、text-joy-*、border-joy-*）。组件配方见 docs/shadcn.md。 */
+@theme inline {
+  --font-sans: var(--joy-font-sans);
+  --font-mono: var(--joy-font-mono);
+  --text-xs: var(--joy-text-xs);
+  --text-xs--line-height: var(--joy-text-xs-leading);
+  --text-sm: var(--joy-text-sm);
+  --text-sm--line-height: var(--joy-text-sm-leading);
+  --text-md: var(--joy-text-md);
+  --text-md--line-height: var(--joy-text-md-leading);
+  --shadow-xs: var(--joy-shadow-sm);
+  --shadow-sm: var(--joy-shadow-sm);
+  --shadow-md: var(--joy-shadow-popover);
+  --shadow-lg: var(--joy-shadow-dialog);
+  --shadow-xl: var(--joy-shadow-dialog);
+  --color-joy-bg: var(--joy-bg);
+  --color-joy-bg-subtle: var(--joy-bg-subtle);
+  --color-joy-surface: var(--joy-surface);
+  --color-joy-hover: var(--joy-hover);
+  --color-joy-selected: var(--joy-selected);
+  --color-joy-border: var(--joy-border);
+  --color-joy-border-strong: var(--joy-border-strong);
+  --color-joy-fg: var(--joy-fg);
+  --color-joy-fg-secondary: var(--joy-fg-secondary);
+  --color-joy-muted: var(--joy-muted);
+  --color-joy-faint: var(--joy-faint);
+  --color-joy-accent: var(--joy-accent);
+  --color-joy-accent-hover: var(--joy-accent-hover);
+  --color-joy-on-accent: var(--joy-on-accent);
+  --color-joy-accent-text: var(--joy-accent-text);
+  --color-joy-accent-soft: var(--joy-accent-soft);
+  --color-joy-focus: var(--joy-focus);
+  --color-joy-ok: var(--joy-ok);
+  --color-joy-ok-text: var(--joy-ok-text);
+  --color-joy-ok-soft: var(--joy-ok-soft);
+  --color-joy-warn: var(--joy-warn);
+  --color-joy-warn-text: var(--joy-warn-text);
+  --color-joy-warn-soft: var(--joy-warn-soft);
+  --color-joy-err: var(--joy-err);
+  --color-joy-err-text: var(--joy-err-text);
+  --color-joy-err-soft: var(--joy-err-soft);
+  --color-joy-err-fill: var(--joy-err-fill);
+  --color-joy-on-err: var(--joy-on-err);
+  --color-joy-info: var(--joy-info);
+  --color-joy-idle: var(--joy-idle);
+  --color-joy-code-bg: var(--joy-code-bg);
+  --color-joy-code-inline-bg: var(--joy-code-inline-bg);
+  --color-joy-overlay: var(--joy-overlay);
+}

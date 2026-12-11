@@ -79,5 +79,5 @@ test('theme-color follows the in-app theme toggle, not just the OS scheme', asyn
   await expect.poll(themeColors).toEqual(['#ffffff', '#ffffff']);
 
   await page.getByRole('button', { name: 'Switch to dark theme' }).click();
-  await expect.poll(themeColors).toEqual(['#0a0a0a', '#0a0a0a']);
+  await expect.poll(themeColors).toEqual(['#0f1011', '#0f1011']);
 });

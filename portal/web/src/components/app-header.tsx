@@ -22,23 +22,21 @@ export function AppHeader({
   onShowRemoteImagesChange,
 }: Props) {
   return (
-    <header className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-      <div className="flex items-center gap-3 px-4 py-2.5">
+    <header className="h-(--joy-header) shrink-0 border-b border-joy-border bg-joy-bg">
+      <div className="flex h-full items-center gap-3 px-4">
         <div className="flex shrink-0 items-center gap-2">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <span className="flex size-7 items-center justify-center rounded-md bg-joy-accent text-joy-on-accent">
             <Mail className="size-4" />
           </span>
-          <span className="text-base font-semibold tracking-tight">MailHub</span>
+          <span className="text-sm font-semibold text-joy-fg">MailHub</span>
         </div>
 
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <Button
             variant="outline"
-            size="sm"
             onClick={onFetchNow}
             disabled={isFetching}
             aria-label="Fetch now"
-            className="gap-1.5"
           >
             <RefreshCw className={cn('size-4', isFetching && 'animate-spin')} />
             <span className="hidden sm:inline">Fetch now</span>

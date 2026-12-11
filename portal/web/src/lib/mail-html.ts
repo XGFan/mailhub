@@ -24,14 +24,14 @@ export function buildMailSrcDoc(sanitizedHtml: string, allowRemoteImages: boolea
     `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
     '<meta name="referrer" content="no-referrer">',
     '<style>',
-    'html,body{margin:0;padding:16px;background:#ffffff;color:#0a0a0a;',
+    'html,body{margin:0;padding:16px;background:#ffffff;color:#0a0a0a;', // joy-allow: sandboxed email iframe internal styles
     "font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;",
     'word-break:break-word;overflow-wrap:anywhere;}',
     'img{max-width:100%;height:auto;}',
-    'a{color:#2563eb;}',
+    'a{color:#2563eb;}', // joy-allow: sandboxed email iframe internal styles
     'table{max-width:100%;border-collapse:collapse;}',
     'pre{white-space:pre-wrap;word-break:break-word;}',
-    'blockquote{margin:0 0 0 12px;padding-left:12px;border-left:3px solid #e5e5e5;color:#525252;}',
+    'blockquote{margin:0 0 0 12px;padding-left:12px;border-left:3px solid #e5e5e5;color:#525252;}', // joy-allow: sandboxed email iframe internal styles
     '</style>',
     '</head>',
     `<body>${sanitizedHtml}</body>`,
