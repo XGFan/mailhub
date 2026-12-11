@@ -223,7 +223,7 @@ export function MailList(props: Props) {
               checked={allChecked}
               onChange={() => (allChecked ? onClearSelection() : onSelectAll())}
               aria-label="Select all on this page"
-              className="ml-1 size-4 accent-joy-accent outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
+              className="ml-1 size-4 accent-joy-accent outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
             />
             <span className="ml-1 text-xs font-medium text-joy-fg tabular-nums" aria-live="polite">
               {selectedIds.size} selected
@@ -386,7 +386,7 @@ export function MailList(props: Props) {
               aria-activedescendant={activeDescId}
               tabIndex={0}
               onKeyDown={handleKeyDown}
-              className="divide-y divide-joy-border outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-joy-focus"
+              className="divide-y divide-joy-border outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-joy-focus"
             >
               {items.map((item, index) => (
                 <div key={item.id} data-index={index}>

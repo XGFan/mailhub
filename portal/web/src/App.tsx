@@ -222,7 +222,7 @@ export default function App() {
               onClick={toggleListCollapsed}
               aria-label="Expand list"
               title="Expand list"
-              className="flex size-(--joy-control) items-center justify-center rounded-md text-joy-fg-secondary transition-colors outline-none hover:bg-joy-hover hover:text-joy-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
+              className="flex size-(--joy-control) items-center justify-center rounded-md text-joy-fg-secondary transition-colors outline-none hover:bg-joy-hover hover:text-joy-fg focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
             >
               <PanelLeftOpen className="size-4" aria-hidden />
             </button>
@@ -294,7 +294,7 @@ export default function App() {
             onPointerDown={startResize}
             onKeyDown={onSeparatorKeyDown}
             className={cn(
-              'w-1 shrink-0 cursor-col-resize bg-transparent transition-colors outline-none hover:bg-joy-accent/50 focus-visible:bg-joy-focus focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-joy-focus',
+              'w-1 shrink-0 cursor-col-resize bg-transparent transition-colors outline-none hover:bg-joy-accent/50 focus-visible:bg-joy-focus focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-0 focus-visible:outline-joy-focus',
               resizing && 'bg-joy-accent',
             )}
           />

@@ -65,7 +65,7 @@ function ToggleGroupItem({
       data-size={context.size || size}
       data-spacing={context.spacing}
       className={cn(
-        "inline-flex h-full w-auto min-w-0 shrink-0 items-center justify-center gap-1.5 rounded-sm border border-transparent bg-transparent px-2.5 text-sm font-medium whitespace-nowrap text-joy-muted transition-colors outline-none hover:text-joy-fg focus:z-10 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus disabled:pointer-events-none disabled:opacity-45 data-[size=sm]:px-2 data-[size=sm]:text-xs data-[state=on]:border-joy-border-strong data-[state=on]:bg-joy-surface data-[state=on]:text-joy-fg [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "inline-flex h-full w-auto min-w-0 shrink-0 items-center justify-center gap-1.5 rounded-sm border border-transparent bg-transparent px-2.5 text-sm font-medium whitespace-nowrap text-joy-muted transition-colors outline-none hover:text-joy-fg focus:z-10 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-joy-focus disabled:pointer-events-none disabled:opacity-45 data-[size=sm]:px-2 data-[size=sm]:text-xs data-[state=on]:border-joy-border-strong data-[state=on]:bg-joy-surface data-[state=on]:text-joy-fg [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}

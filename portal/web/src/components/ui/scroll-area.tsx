@@ -20,7 +20,7 @@ function ScrollArea({
         // wrapper. A table box grows to fit its content, so wide children (a long
         // unbroken subject) widened the pane instead of truncating; as a block it
         // is pinned to the viewport width and `truncate`/`min-w-0` work again.
-        className="size-full rounded-[inherit] transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus [&>div]:!block"
+        className="size-full rounded-[inherit] transition-colors outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-joy-focus [&>div]:!block"
       >
         {children}
       </ScrollAreaPrimitive.Viewport>

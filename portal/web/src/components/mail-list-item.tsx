@@ -86,7 +86,7 @@ export function MailListRow({
           onChange={onToggleSelect}
           onClick={(e) => e.stopPropagation()}
           aria-label={`Select mail from ${display}`}
-          className="mt-2.5 size-4 shrink-0 accent-joy-accent outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
+          className="mt-2.5 size-4 shrink-0 accent-joy-accent outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
         />
       )}
 
@@ -143,7 +143,7 @@ export function MailListRow({
             onToggleFavorite(item.id, !item.isFavorite);
           }}
           className={cn(
-            'rounded-sm p-1 transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus',
+            'rounded-sm p-1 transition-colors outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-joy-focus',
             item.isFavorite
               ? 'text-joy-warn'
               : 'text-joy-faint opacity-0 hover:text-joy-warn group-hover/row:opacity-100 focus-visible:opacity-100',
@@ -158,7 +158,7 @@ export function MailListRow({
               type="button"
               aria-label="More actions"
               onClick={(e) => e.stopPropagation()}
-              className="rounded-sm p-1 text-joy-muted opacity-0 transition-colors outline-none hover:bg-joy-hover hover:text-joy-fg focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus group-hover/row:opacity-100 data-[state=open]:opacity-100"
+              className="rounded-sm p-1 text-joy-muted opacity-0 transition-colors outline-none hover:bg-joy-hover hover:text-joy-fg focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-joy-focus group-hover/row:opacity-100 data-[state=open]:opacity-100"
             >
               <MoreVertical className="size-4" aria-hidden />
             </button>

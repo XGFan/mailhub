@@ -28,7 +28,7 @@ export function MailAttachments({ attachments }: { attachments: Attachment[] }) 
               <a
                 href={api.attachmentUrl(a.id)}
                 download
-                className="flex items-center gap-2 rounded-md border border-joy-border bg-joy-surface px-3 py-2 text-sm text-joy-fg transition-colors outline-none hover:bg-joy-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
+                className="flex items-center gap-2 rounded-md border border-joy-border bg-joy-surface px-3 py-2 text-sm text-joy-fg transition-colors outline-none hover:bg-joy-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
               >
                 <Icon aria-hidden className="size-4 shrink-0 text-joy-muted" />
                 <span className="max-w-[220px] truncate">{a.filename || 'attachment'}</span>
