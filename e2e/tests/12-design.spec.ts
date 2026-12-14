@@ -32,7 +32,7 @@ test('同行输入、分段控件与按钮等高（桌面 30px）', async ({ pag
     [
       page.getByRole('button', { name: 'Fetch now' }),
       page.getByRole('button', { name: 'Settings' }),
-      page.getByRole('button', { name: /Switch to (light|dark) theme/ }),
+      page.getByRole('button', { name: /^Theme: / }),
     ],
     DESKTOP_HEIGHT,
   );

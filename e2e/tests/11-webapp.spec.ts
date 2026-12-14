@@ -78,6 +78,35 @@ test('theme-color follows the in-app theme toggle, not just the OS scheme', asyn
     );
   await expect.poll(themeColors).toEqual(['#ffffff', '#ffffff']);
 
-  await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+  await page.getByRole('button', { name: 'Theme: System' }).click();
+  await page.getByRole('button', { name: 'Theme: Light' }).click();
   await expect.poll(themeColors).toEqual(['#0f1011', '#0f1011']);
+});
+
+test('theme toggle cycles System → Light → Dark and the choice survives a reload', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  const toggle = page.getByRole('button', { name: /^Theme: / });
+  const background = () =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--joy-bg').trim());
+  const systemDark = await background();
+
+  await expect(toggle).toHaveAttribute('aria-label', 'Theme: System');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-label', 'Theme: Light');
+  await expect.poll(background).not.toBe(systemDark);
+
+  // Without the app bundle only /theme.js runs — it alone must restore the choice.
+  await page.route('**/assets/*.js', (route) => route.abort());
+  await page.reload();
+  expect(await background()).not.toBe(systemDark);
+  await page.unroute('**/assets/*.js');
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-label', 'Theme: Light');
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-label', 'Theme: Dark');
+  await expect.poll(background).toBe(systemDark);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-label', 'Theme: System');
 });
