@@ -87,3 +87,30 @@ test('reading pane fits the phone viewport (long subject and sender)', async ({ 
 
   await expectNoOverflow(page, 'reading pane');
 });
+
+test('settings dialog fits a short phone screen, with a usable block-rule input', async ({ page }) => {
+  const rule = {
+    id: 'long-rule',
+    ruleType: 'address',
+    value: 'no-reply-with-a-really-long-local-part@a-very-long-sender-domain.example.com',
+    createdAt: new Date().toISOString(),
+  };
+  await page.route('**/api/block-rules*', (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { rules: [rule] } }) : route.fallback(),
+  );
+  // Shorter than the dialog's content: it must scroll inside instead of running
+  // past both ends of the screen.
+  await page.setViewportSize({ width: 390, height: 560 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByText(rule.value)).toBeAttached();
+  const box = (await page.getByRole('dialog').boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(560);
+  const input = page.getByRole('textbox', { name: 'Address or domain to block' });
+  await expect(input).toBeVisible();
+  // Wide enough for the whole placeholder ("name@example.com") at 16px.
+  await expect.poll(async () => (await input.boundingBox())!.width).toBeGreaterThanOrEqual(160);
+
+  await expectNoOverflow(page, 'settings dialog');
+});

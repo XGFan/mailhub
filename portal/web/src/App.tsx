@@ -205,7 +205,9 @@ export default function App() {
     // `overflow-hidden` keeps the document itself from ever scrolling sideways:
     // without it an over-wide pane pushes the (100%-wide) header and toolbars
     // off-screen too, not just the mail body.
-    <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-joy-bg text-joy-fg">
+    // `h-dvh`, not `h-screen`: 100vh in iOS Safari includes the strip behind the
+    // floating address bar, which would cover the pager and the attachment bar.
+    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-joy-bg text-joy-fg">
       <AppHeader
         onFetchNow={handleFetchNow}
         isFetching={isFetching}

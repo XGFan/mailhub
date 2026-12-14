@@ -122,7 +122,7 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
         </p>
       </div>
 
-      <form onSubmit={handleAdd} className="flex items-center gap-2">
+      <form onSubmit={handleAdd} className="flex flex-wrap items-center gap-2">
         <ToggleGroup
           type="single"
           value={ruleType}
@@ -142,7 +142,7 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
           placeholder={ruleType === 'address' ? 'name@example.com' : 'example.com'}
           aria-label="Address or domain to block"
           aria-invalid={formError ? true : undefined}
-          className="flex-1"
+          className="min-w-40 flex-1"
         />
         <Button type="submit" disabled={submitting || !value.trim()}>
           Add
