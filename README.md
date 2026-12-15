@@ -27,7 +27,8 @@ Cloudflare Email Routing ──► Worker email() handler        [FREE, no parsi
      ├─ REST API: /api/mails (search), /api/mails/:id, /api/mails/:id/raw,
      │            /api/mails/:id/favorite (star), DELETE /api/mails/:id,
      │            /api/attachments/:id, /api/settings, /api/ingest/run,
-     │            /api/block-rules (拒收 by address/domain, dropped at ingest)
+     │            /api/block-rules (拒收 by address/domain, dropped at ingest),
+     │            /api/openapi.json (OpenAPI 3.1, generated from the routes)
      │            [optional API-key gate on /api/* via API_KEYS]
      └─ React + Tailwind + shadcn/ui  (responsive two-pane client, collapsible
         sidebar, star/delete actions) 
@@ -48,7 +49,7 @@ Cloudflare Email Routing ──► Worker email() handler        [FREE, no parsi
 
 | Package | Path | What it is |
 |---------|------|-----------|
-| **@mailhub/shared** | `shared/src/` | Type-only API contract (MailListItem, MailDetail, SearchResponse, etc.) |
+| **@mailhub/shared** | `shared/src/` | API contract as zod schemas (MailListItem, MailDetail, SearchResponse, etc.) |
 | **@mailhub/worker** | `worker/src/` | Cloudflare Worker: Email Routing → R2, TS + Wrangler |
 | **@mailhub/portal-server** | `portal/server/src/` | Portal API: Hono + Drizzle + pg + postal-mime (Node/TS) |
 | **@mailhub/web** | `portal/web/src/` | Portal UI: React + Vite + Tailwind + shadcn/ui |
@@ -124,7 +125,7 @@ The UI is an installable web app (Web App Manifest in `portal/web/public/`): use
 
 ## Documentation
 
-- **[`docs/API.md`](docs/API.md)** — REST API endpoint reference with request/response examples
+- **[`docs/API.md`](docs/API.md)** — REST API: the generated OpenAPI document (`GET /api/openapi.json`), authentication, endpoint behavior
 - **[`docs/SETUP.md`](docs/SETUP.md)** — Cloudflare setup, Email Routing configuration, and k8s deployment
 - **[`docs/COSTS.md`](docs/COSTS.md)** — Free-tier cost analysis and headroom calculations (AC9)
 - **[`docs/SECURITY.md`](docs/SECURITY.md)** — Threat model, attack surface, and containment strategy

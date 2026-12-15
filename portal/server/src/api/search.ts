@@ -6,15 +6,55 @@
  * without a live database — the callers build the Drizzle query and can assert
  * `.toSQL()`.
  */
-import type { MailSort, SearchField } from '@mailhub/shared';
+import { type MailSort, MailSortSchema, type SearchField, SearchFieldSchema } from '@mailhub/shared';
 import { and, asc, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
+import { z } from 'zod';
 import { mails } from '../db/schema';
 
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 100;
 
-const VALID_FIELDS: readonly SearchField[] = ['all', 'to', 'from', 'subject'];
-const VALID_SORTS: readonly MailSort[] = ['date-desc', 'date-asc'];
+/**
+ * The /api/mails query string as the OpenAPI document describes it. The route
+ * itself parses with normalizeSearchParams below (first value of a repeated key,
+ * lenient fallbacks, clamping); the enum values come from the same shared schemas.
+ */
+export const searchQueryDoc = z.object({
+  q: z.string().optional().meta({
+    description:
+      'Case-insensitive substring to look for; empty lists everything. % and _ match literally.',
+  }),
+  field: SearchFieldSchema.default('all').meta({
+    description:
+      'Where q is matched: all = to, from or subject. Any other value is rejected (400 invalid_query).',
+  }),
+  sort: MailSortSchema.default('date-desc').meta({
+    description:
+      'Newest or oldest first, by header date, then receivedAt. Unknown values fall back to date-desc.',
+  }),
+  page: z.number().int().min(1).default(1).meta({
+    description: '1-based page number; values below 1 become 1, non-numbers fall back to 1.',
+    maximum: undefined, // drop the MAX_SAFE_INTEGER bound zod documents for .int()
+  }),
+  pageSize: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_PAGE_SIZE)
+    .default(DEFAULT_PAGE_SIZE)
+    .meta({
+      description: `Results per page, clamped to 1–${MAX_PAGE_SIZE}; non-numbers fall back to ${DEFAULT_PAGE_SIZE}.`,
+    }),
+  includeSpam: z.boolean().default(false).meta({
+    description: 'true or 1 includes mail marked as spam; any other value means false.',
+  }),
+  favorite: z.boolean().default(false).meta({
+    description: 'true or 1 returns starred mail only; any other value means false.',
+  }),
+});
+
+const VALID_FIELDS: readonly SearchField[] = SearchFieldSchema.options;
+const VALID_SORTS: readonly MailSort[] = MailSortSchema.options;
 
 /** Thrown for invalid user input (mapped to HTTP 400 by the route). */
 export class SearchValidationError extends Error {}

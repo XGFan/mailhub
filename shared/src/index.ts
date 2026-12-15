@@ -1,10 +1,11 @@
 /**
  * @mailhub/shared — the MailHub API contract.
  *
- * These types are the single source of truth shared by the portal backend
- * (portal/server) and the web client (portal/web) so the two agree on the
- * shape of every request and response. Keep this package dependency-free and
- * type-only: everything here erases at compile time.
+ * Zod schemas are the single source of truth for every request and response
+ * shape. The portal backend (portal/server) validates request bodies with them
+ * and generates its OpenAPI document (served at `GET /api/openapi.json`) from
+ * them, field descriptions included; the web client (portal/web) imports only
+ * the inferred types (`import type`), so zod never reaches its bundle.
  *
  * Field semantics are derived from the approved plan (§5.3 API / §5.4 data
  * model). Notably, `toAddr` is the *envelope* recipient (what the address
@@ -12,74 +13,104 @@
  * parsed header date which may be missing, whereas `receivedAt` is always
  * present (derived from the R2 object key epoch, spoof-proof).
  */
+import { z } from 'zod';
+
+// `meta` instead of z.uuid() / z.iso.datetime(): those document a long regex
+// pattern, and responses are never validated against these schemas anyway.
+const uuid = (description: string) => z.string().meta({ format: 'uuid', description });
+const dateTime = (description: string) =>
+  z.string().meta({ format: 'date-time', description });
 
 /** A single row in the mail list / search results. */
-export interface MailListItem {
-  /** Server-generated UUID primary key. */
-  id: string;
-  /** Envelope sender address (e.g. "alice@example.com"). */
-  fromAddr: string;
-  /** Optional display name parsed from the From header. */
-  fromName?: string;
-  /** Envelope recipient — the address that actually received this mail. */
-  toAddr: string;
-  /** RFC2047-decoded subject (may be empty). */
-  subject: string;
-  /** Short plain-text preview: first ~140 chars, HTML-stripped, collapsed. */
-  snippet: string;
-  /** Parsed header date as an ISO 8601 string, or null if absent/unparseable. */
-  date: string | null;
-  /** When the mail was received, as an ISO 8601 string (always present). */
-  receivedAt: string;
-  /** Whether the mail has one or more (non-inline) attachments. */
-  hasAttachments: boolean;
-  /** Whether SPF/DKIM/DMARC results marked this as likely spam/junk. */
-  isSpam: boolean;
-  /** Whether the user has starred this mail (starred mail is retention-exempt). */
-  isFavorite: boolean;
-}
+export const MailListItemSchema = z
+  .object({
+    id: uuid('Server-generated UUID.'),
+    fromAddr: z.string().meta({
+      description:
+        'Header From address (the human-meaningful sender); the SMTP envelope sender only when the header is absent. May be empty.',
+    }),
+    fromName: z
+      .string()
+      .optional()
+      .meta({ description: 'Display name from the From header; omitted when there is none.' }),
+    toAddr: z.string().meta({
+      description: 'Envelope recipient: the address that actually received this mail.',
+    }),
+    subject: z.string().meta({ description: 'RFC 2047-decoded subject; may be empty.' }),
+    snippet: z.string().meta({
+      description: 'Plain-text preview: first ~140 characters, HTML stripped, whitespace collapsed.',
+    }),
+    date: z.string().nullable().meta({
+      format: 'date-time',
+      description: 'Header Date (set by the sender), or null when absent or unparseable.',
+    }),
+    receivedAt: dateTime('When MailHub received the mail; always present.'),
+    hasAttachments: z
+      .boolean()
+      .meta({ description: 'Whether the mail has one or more non-inline attachments.' }),
+    isSpam: z.boolean().meta({
+      description:
+        'An SPF, DKIM or DMARC check failed. Spam is left out of lists unless includeSpam is set.',
+    }),
+    isFavorite: z.boolean().meta({
+      description: 'Starred by the user; starred mail is exempt from the retention auto-purge.',
+    }),
+  })
+  .meta({ id: 'MailListItem' });
+export type MailListItem = z.infer<typeof MailListItemSchema>;
 
 /** Metadata for a single parsed attachment (bytes served separately). */
-export interface Attachment {
-  /** Server-generated UUID primary key. */
-  id: string;
-  /** Original filename for display only — never used as a filesystem path. */
-  filename: string;
-  /** Reported MIME type (served forced-download regardless). */
-  mimeType: string;
-  /** Size of the attachment in bytes. */
-  sizeBytes: number;
-  /** True for inline (cid:) parts referenced by the HTML body. */
-  isInline: boolean;
-}
+export const AttachmentSchema = z
+  .object({
+    id: uuid('Download the bytes with GET /api/attachments/{id}.'),
+    filename: z.string().meta({
+      description: 'Original filename, for display only (never used as a path); may be empty.',
+    }),
+    mimeType: z.string().meta({
+      description: 'Declared MIME type; downloads are always sent as application/octet-stream.',
+    }),
+    sizeBytes: z.number().int().meta({ description: 'Size in bytes.' }),
+    isInline: z.boolean().meta({
+      description: 'An inline (cid:) part referenced by the HTML body, not a regular attachment.',
+    }),
+  })
+  .meta({ id: 'Attachment' });
+export type Attachment = z.infer<typeof AttachmentSchema>;
 
 /** Full mail detail returned by GET /api/mails/:id. */
-export interface MailDetail extends MailListItem {
-  /** Server-sanitized HTML body ready for the sandboxed iframe, or null. */
-  htmlSanitized: string | null;
-  /** Plain-text body, or null. */
-  textBody: string | null;
-  /** All attachments (inline + regular) for this mail. */
-  attachments: Attachment[];
-  /** Raw Authentication-Results header, if present (SPF/DKIM/DMARC). */
-  authResults?: string;
-  /**
-   * SMTP envelope sender (the `MAIL FROM` / Return-Path, e.g. an SES bounce
-   * address). Surfaced only when it differs from the header From so the reader
-   * can see where the mail actually originated. Display prefers `fromAddr`.
-   */
-  envelopeFrom?: string;
-  /** Reply-To address parsed from the header, if present and distinct. */
-  replyToAddr?: string;
-  /** Optional display name parsed from the Reply-To header. */
-  replyToName?: string;
-}
+export const MailDetailSchema = MailListItemSchema.extend({
+  htmlSanitized: z.string().nullable().meta({
+    description:
+      'Server-sanitized HTML body (scripts, styles, forms and event handlers removed; remote image URLs kept), or null.',
+  }),
+  textBody: z.string().nullable().meta({ description: 'Plain-text body, or null.' }),
+  attachments: z
+    .array(AttachmentSchema)
+    .meta({ description: 'All attachments, inline and regular.' }),
+  authResults: z.string().optional().meta({
+    description: 'Raw Authentication-Results header (SPF/DKIM/DMARC); omitted when absent.',
+  }),
+  envelopeFrom: z.string().optional().meta({
+    description:
+      'SMTP envelope sender (MAIL FROM / Return-Path, e.g. a bounce address); present only when it differs from fromAddr.',
+  }),
+  replyToAddr: z.string().optional().meta({
+    description: 'Reply-To address; present only when set and different from fromAddr.',
+  }),
+  replyToName: z
+    .string()
+    .optional()
+    .meta({ description: 'Display name from the Reply-To header, if any.' }),
+}).meta({ id: 'MailDetail' });
+export type MailDetail = z.infer<typeof MailDetailSchema>;
 
 /** Which column(s) a search query targets. `all` ORs to/from/subject. */
-export type SearchField = 'all' | 'to' | 'from' | 'subject';
+export const SearchFieldSchema = z.enum(['all', 'to', 'from', 'subject']);
+export type SearchField = z.infer<typeof SearchFieldSchema>;
 
 /** Sort order for the mail list: newest-first (default) or oldest-first. */
-export type MailSort = 'date-desc' | 'date-asc';
+export const MailSortSchema = z.enum(['date-desc', 'date-asc']);
+export type MailSort = z.infer<typeof MailSortSchema>;
 
 /** Query parameters accepted by GET /api/mails. */
 export interface SearchQuery {
@@ -100,55 +131,92 @@ export interface SearchQuery {
 }
 
 /** Paginated response from GET /api/mails. */
-export interface SearchResponse {
-  items: MailListItem[];
-  page: number;
-  pageSize: number;
-  /** Total number of matching rows across all pages. */
-  total: number;
-}
+export const SearchResponseSchema = z
+  .object({
+    items: z.array(MailListItemSchema),
+    page: z.number().int().meta({ description: '1-based page number.' }),
+    pageSize: z.number().int(),
+    total: z.number().int().meta({ description: 'Matching mails across all pages.' }),
+  })
+  .meta({ id: 'SearchResponse' });
+export type SearchResponse = z.infer<typeof SearchResponseSchema>;
 
 /** Response from POST /api/ingest/run (the manual "Fetch now" trigger). */
-export interface IngestRunResponse {
-  /** Whether this call started a new ingest pass. */
-  started: boolean;
-  /** True if a pass was already running and this call was debounced. */
-  alreadyRunning: boolean;
-  /** Number of messages processed, when known. */
-  processed?: number;
-}
+export const IngestRunResponseSchema = z
+  .object({
+    started: z.boolean().meta({ description: 'Whether this call started a new ingest pass.' }),
+    alreadyRunning: z.boolean().meta({
+      description: 'A pass was already running, so this call started nothing.',
+    }),
+    processed: z
+      .number()
+      .int()
+      .optional()
+      .meta({ description: 'Number of messages processed, when known.' }),
+  })
+  .meta({ id: 'IngestRunResponse' });
+export type IngestRunResponse = z.infer<typeof IngestRunResponseSchema>;
+
+/** Request body of PUT /api/mails/:id/favorite (the star toggle). */
+export const FavoriteRequestSchema = z
+  .object({ favorite: z.boolean().meta({ description: 'true stars the mail, false unstars it.' }) })
+  .meta({ id: 'FavoriteRequest' });
+export type FavoriteRequest = z.infer<typeof FavoriteRequestSchema>;
 
 /** Response from PUT /api/mails/:id/favorite (the star toggle). */
-export interface FavoriteResponse {
-  id: string;
-  isFavorite: boolean;
-}
+export const FavoriteResponseSchema = z
+  .object({ id: uuid('The mail.'), isFavorite: z.boolean() })
+  .meta({ id: 'FavoriteResponse' });
+export type FavoriteResponse = z.infer<typeof FavoriteResponseSchema>;
 
 /** Client-configurable portal settings. */
-export interface PortalSettings {
-  /** When true, remote images in HTML mail load client-side (never server-side). */
-  showRemoteImages: boolean;
-}
+export const PortalSettingsSchema = z
+  .object({
+    showRemoteImages: z.boolean().meta({
+      description:
+        'When true, remote images in HTML mail load in the web UI (client-side, never fetched by the server).',
+    }),
+  })
+  .meta({ id: 'PortalSettings' });
+export type PortalSettings = z.infer<typeof PortalSettingsSchema>;
 
 /**
  * What a block rule matches against: a full email address, or a domain
  * (which also covers all of its subdomains).
  */
-export type BlockRuleType = 'address' | 'domain';
+export const BlockRuleTypeSchema = z.enum(['address', 'domain']).meta({
+  description: 'address: that exact address. domain: the domain and all of its subdomains.',
+});
+export type BlockRuleType = z.infer<typeof BlockRuleTypeSchema>;
 
 /** A single block (拒收) rule. Matching mail is dropped at ingest time. */
-export interface BlockRule {
-  /** Server-generated UUID primary key. */
-  id: string;
-  /** Whether `value` is a full address or a domain. */
-  ruleType: BlockRuleType;
-  /** Lowercased address ("a@example.com") or bare domain ("example.com"). */
-  value: string;
-  /** When the rule was created, as an ISO 8601 string. */
-  createdAt: string;
-}
+export const BlockRuleSchema = z
+  .object({
+    id: uuid('Server-generated UUID.'),
+    ruleType: BlockRuleTypeSchema,
+    value: z.string().meta({
+      description: 'Lowercased address ("a@example.com") or bare domain ("example.com").',
+    }),
+    createdAt: dateTime('When the rule was created.'),
+  })
+  .meta({ id: 'BlockRule' });
+export type BlockRule = z.infer<typeof BlockRuleSchema>;
+
+/** Request body of POST /api/block-rules. */
+export const CreateBlockRuleRequestSchema = z
+  .object({
+    ruleType: BlockRuleTypeSchema,
+    value: z.string().meta({
+      description:
+        'A full address for address rules, a bare dotted domain for domain rules; trimmed and lowercased by the server.',
+      examples: ['alice@example.com', 'example.com'],
+    }),
+  })
+  .meta({ id: 'CreateBlockRuleRequest' });
+export type CreateBlockRuleRequest = z.infer<typeof CreateBlockRuleRequestSchema>;
 
 /** Response from GET /api/block-rules (newest first). */
-export interface BlockRulesResponse {
-  rules: BlockRule[];
-}
+export const BlockRulesResponseSchema = z
+  .object({ rules: z.array(BlockRuleSchema) })
+  .meta({ id: 'BlockRulesResponse' });
+export type BlockRulesResponse = z.infer<typeof BlockRulesResponseSchema>;
