@@ -7,9 +7,8 @@
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
-import { readFile, stat, unlink } from 'node:fs/promises';
+import { readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import {
   type BlockRule,
@@ -19,12 +18,9 @@ import {
   type BlockRuleType,
   CreateBlockRuleRequestSchema,
   FavoriteRequestSchema,
-  type FavoriteResponse,
   FavoriteResponseSchema,
   IngestRunResponseSchema,
-  type MailDetail,
   MailDetailSchema,
-  type MailListItem,
   type PortalSettings,
   PortalSettingsSchema,
   SearchResponseSchema,
@@ -63,31 +59,19 @@ import {
   searchQueryDoc,
 } from './search';
 
+import { createRateLimiter, securityHeaders } from './middleware';
+import {
+  LIST_COLUMNS, toListItem, getMail, downloadRawMail, downloadAttachment, setMailFavorite,
+} from './mail-store';
+
+export { clientApp } from './client';
+
 export const app = new Hono();
 
 // ---------------------------------------------------------------------------
 // Security headers — applied to every response (same-origin, no CORS).
 // ---------------------------------------------------------------------------
-app.use('*', async (c, next) => {
-  await next();
-  // NB: the reading-pane iframe uses `srcdoc`, and per the CSP spec a srcdoc
-  // document INHERITS its parent's policy (intersected with its own <meta> CSP).
-  // So this header must be permissive enough for `img-src` (inline `data:` cid
-  // images + opt-in remote images) and `style-src` (the iframe's inline
-  // reading-pane CSS) — otherwise `default-src 'self'` would block them and the
-  // iframe's meta CSP could never act as the gate. The per-mail remote-image
-  // gating still happens in that meta CSP (default `img-src data:` blocks remote
-  // by intersection); scripts remain locked to `default-src 'self'` (no inline /
-  // remote JS), so XSS defense is unchanged. The parent app only ever renders
-  // first-party images itself; untrusted mail is confined to the sandboxed iframe.
-  c.header(
-    'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data: https: http:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
-  );
-  c.header('X-Frame-Options', 'DENY');
-  c.header('X-Content-Type-Options', 'nosniff');
-  c.header('Referrer-Policy', 'no-referrer');
-});
+app.use('*', securityHeaders);
 
 // ---------------------------------------------------------------------------
 // Optional API-key gate — guards `/api/*` only (never /healthz, /readyz, or the
@@ -147,38 +131,9 @@ app.use('/api/*', async (c, next) => {
   return c.json({ error: 'unauthorized', message: 'invalid or missing API key' }, 401);
 });
 
-// /v1/* is the same API for clients outside the cluster (AI agents, scripts). Its
-// Ingress skips tinyauth, so a key from CLIENT_API_KEYS is always required, and
-// with none configured the prefix stays hidden (404) instead of ever being open.
-// Independent of API_KEYS above, which only ever gates /api/*.
-app.use('/v1/*', async (c, next) => {
-  const keys = config.clientApiKeys;
-  if (keys.length === 0) return c.json({ error: 'not_found' }, 404);
-  const candidate = extractApiKey(c);
-  if (candidate && isValidApiKey(candidate, keys)) return next();
-  return c.json({ error: 'unauthorized', message: 'invalid or missing API key' }, 401);
-});
-
 // ---------------------------------------------------------------------------
 // In-memory token-bucket rate limiting (single-user; keyed by client hint).
 // ---------------------------------------------------------------------------
-function createRateLimiter(capacity: number, refillPerSec: number) {
-  const buckets = new Map<string, { tokens: number; last: number }>();
-  return (key: string): boolean => {
-    const now = Date.now();
-    let b = buckets.get(key);
-    if (!b) {
-      b = { tokens: capacity, last: now };
-      buckets.set(key, b);
-    }
-    b.tokens = Math.min(capacity, b.tokens + ((now - b.last) / 1000) * refillPerSec);
-    b.last = now;
-    if (b.tokens < 1) return false;
-    b.tokens -= 1;
-    return true;
-  };
-}
-
 const searchLimiter = createRateLimiter(30, 10);
 const ingestLimiter = createRateLimiter(3, 0.2);
 // Star toggles + deletes are single-user actions; keep a generous bucket.
@@ -248,9 +203,7 @@ app.get(
 );
 
 // ---------------------------------------------------------------------------
-// The REST API proper. Its routes live on a sub-app mounted twice further down:
-// at /api (the web UI's backend) and at /v1 (the client API, gated above).
-// ---------------------------------------------------------------------------
+// Web UI backend.
 const api = new Hono();
 
 // Ids are Postgres uuids. Anything else makes the query itself fail (a 500), so
@@ -261,53 +214,6 @@ for (const pattern of ['/mails/:id', '/mails/:id/*', '/attachments/:id', '/block
     if (!UUID_RE.test(c.req.param('id') ?? '')) return c.json({ error: 'not_found' }, 404);
     return next();
   });
-}
-
-// ---------------------------------------------------------------------------
-// Row -> API mappers (shared @mailhub types are the contract).
-// ---------------------------------------------------------------------------
-const LIST_COLUMNS = {
-  id: mails.id,
-  fromAddr: mails.fromAddr,
-  fromName: mails.fromName,
-  toAddr: mails.toAddr,
-  subject: mails.subject,
-  snippet: mails.snippet,
-  date: mails.date,
-  receivedAt: mails.receivedAt,
-  hasAttachments: mails.hasAttachments,
-  isSpam: mails.isSpam,
-  isFavorite: mails.isFavorite,
-};
-
-type ListRow = {
-  id: string;
-  fromAddr: string | null;
-  fromName: string | null;
-  toAddr: string | null;
-  subject: string | null;
-  snippet: string | null;
-  date: Date | null;
-  receivedAt: Date;
-  hasAttachments: boolean;
-  isSpam: boolean;
-  isFavorite: boolean;
-};
-
-function toListItem(r: ListRow): MailListItem {
-  return {
-    id: r.id,
-    fromAddr: r.fromAddr ?? '',
-    fromName: r.fromName ?? undefined,
-    toAddr: r.toAddr ?? '',
-    subject: r.subject ?? '',
-    snippet: r.snippet ?? '',
-    date: r.date ? r.date.toISOString() : null,
-    receivedAt: r.receivedAt.toISOString(),
-    hasAttachments: r.hasAttachments,
-    isSpam: r.isSpam,
-    isFavorite: r.isFavorite,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -393,86 +299,13 @@ api.get(
   }),
   async (c) => {
     const id = c.req.param('id');
-    const rows = await db.select().from(mails).where(eq(mails.id, id)).limit(1);
-    if (rows.length === 0) return c.json({ error: 'not_found' }, 404);
-    const m = rows[0];
-
-    const atts = await db
-      .select({
-        id: attachments.id,
-        filename: attachments.filename,
-        mimeType: attachments.mimeType,
-        sizeBytes: attachments.sizeBytes,
-        isInline: attachments.isInline,
-      })
-      .from(attachments)
-      .where(eq(attachments.mailId, id));
-
-    // Surface the envelope sender only when it differs from the header From, and
-    // Reply-To only when present and distinct from From — the reader shouldn't be
-    // shown redundant copies of the same address. Compare case-insensitively so a
-    // mere domain/case difference isn't treated as a distinct address.
-    const sameAsFrom = (addr: string | null) =>
-      !!addr && !!m.fromAddr && addr.toLowerCase() === m.fromAddr.toLowerCase();
-    const envelopeFrom = m.envelopeFrom && !sameAsFrom(m.envelopeFrom) ? m.envelopeFrom : undefined;
-    const replyToAddr = m.replyToAddr && !sameAsFrom(m.replyToAddr) ? m.replyToAddr : undefined;
-
-    const detail: MailDetail = {
-      ...toListItem(m),
-      htmlSanitized: m.htmlSanitized ?? null,
-      textBody: m.textBody ?? null,
-      authResults: m.authResults ?? undefined,
-      envelopeFrom,
-      replyToAddr,
-      replyToName: replyToAddr ? (m.replyToName ?? undefined) : undefined,
-      attachments: atts.map((a) => ({
-        id: a.id,
-        filename: a.filename ?? '',
-        mimeType: a.mimeType ?? 'application/octet-stream',
-        sizeBytes: a.sizeBytes ?? 0,
-        isInline: a.isInline,
-      })),
-    };
+    const detail = await getMail(id);
+    if (!detail) return c.json({ error: 'not_found' }, 404);
     return c.json(detail);
   },
 );
 
 // ---------------------------------------------------------------------------
-// Forced-download helpers (never inline — sec-H3).
-// ---------------------------------------------------------------------------
-function sanitizeHeaderFilename(name: string): string {
-  // Strip CR/LF and other control chars to prevent header injection.
-  return name.replace(/[\r\n\t\x00-\x1f\x7f]/g, '').trim() || 'download';
-}
-
-async function streamDownload(
-  filePath: string,
-  downloadName: string,
-): Promise<Response> {
-  let size: number;
-  try {
-    const st = await stat(filePath);
-    if (!st.isFile()) return new Response('not found', { status: 404 });
-    size = st.size;
-  } catch {
-    return new Response('not found', { status: 404 });
-  }
-  const clean = sanitizeHeaderFilename(downloadName);
-  const asciiFallback = clean.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  const webStream = Readable.toWeb(
-    (await import('node:fs')).createReadStream(filePath),
-  ) as unknown as ReadableStream;
-  return new Response(webStream, {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/octet-stream',
-      'Content-Length': String(size),
-      'Content-Disposition': `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(clean)}`,
-      'X-Content-Type-Options': 'nosniff',
-    },
-  });
-}
-
 // GET /api/mails/:id/raw — download the archived raw .eml.
 api.get(
   '/mails/:id/raw',
@@ -485,13 +318,7 @@ api.get(
   }),
   async (c) => {
     const id = c.req.param('id');
-    const rows = await db
-      .select({ rawPath: mails.rawPath })
-      .from(mails)
-      .where(eq(mails.id, id))
-      .limit(1);
-    if (rows.length === 0 || !rows[0].rawPath) return c.json({ error: 'not_found' }, 404);
-    return streamDownload(rows[0].rawPath, `mail-${id}.eml`);
+    return (await downloadRawMail(id)) ?? c.json({ error: 'not_found' }, 404);
   },
 );
 
@@ -508,13 +335,7 @@ api.get(
   }),
   async (c) => {
     const id = c.req.param('id');
-    const rows = await db
-      .select({ storagePath: attachments.storagePath, filename: attachments.filename })
-      .from(attachments)
-      .where(eq(attachments.id, id))
-      .limit(1);
-    if (rows.length === 0) return c.json({ error: 'not_found' }, 404);
-    return streamDownload(rows[0].storagePath, rows[0].filename ?? `attachment-${id}`);
+    return (await downloadAttachment(id)) ?? c.json({ error: 'not_found' }, 404);
   },
 );
 
@@ -553,14 +374,8 @@ api.put(
     if (!parsed.success) return c.json({ error: 'invalid_body' }, 400);
     const { favorite } = parsed.data;
 
-    const updated = await db
-      .update(mails)
-      .set({ isFavorite: favorite })
-      .where(eq(mails.id, id))
-      .returning({ id: mails.id, isFavorite: mails.isFavorite });
-    if (updated.length === 0) return c.json({ error: 'not_found' }, 404);
-
-    const body: FavoriteResponse = { id: updated[0].id, isFavorite: updated[0].isFavorite };
+    const body = await setMailFavorite(id, favorite);
+    if (!body) return c.json({ error: 'not_found' }, 404);
     return c.json(body);
   },
 );
@@ -860,38 +675,19 @@ api.delete(
 );
 
 app.route('/api', api);
-app.route('/v1', api);
-
-// GET /api/openapi.json and /v1/openapi.json — the API described for scripts and
-// AI agents, generated from the routes' describeRoute() annotations on first
-// request; each covers its own prefix. Both sit behind their prefix's key gate.
-for (const base of ['/api', '/v1'] as const) {
-  app.get(
-    `${base}/openapi.json`,
-    describeRoute({
-      operationId: 'getOpenApiDocument',
-      tags: ['Other'],
-      summary: 'This OpenAPI document',
-      responses: {
-        200: jsonResponse('OpenAPI 3.1 document generated from the routes.', z.looseObject({})),
-        ...UNAUTHORIZED,
-      },
-    }),
-    openAPIRouteHandler(app, openApiOptions(base)),
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Client listener (CLIENT_PORT). The tinyauth-free /v1/ Ingress points here, not
-// at the main port. Ingresses route on the raw path, while URL parsing resolves
-// dot segments (also written as %2e, or with backslashes): on the main port a raw
-// /v1/../api/mails is served as /api/mails, past tinyauth and the key gate alike.
-// This app passes on only what is /v1/* after parsing and answers the rest 404,
-// so through the public Ingress nothing but the keyed /v1 routes is reachable.
-// ---------------------------------------------------------------------------
-export const clientApp = new Hono();
-clientApp.all('/v1/*', (c) => app.fetch(c.req.raw, c.env));
-clientApp.notFound((c) => c.json({ error: 'not_found' }, 404));
+app.get(
+  '/api/openapi.json',
+  describeRoute({
+    operationId: 'getOpenApiDocument',
+    tags: ['Other'],
+    summary: 'This OpenAPI document',
+    responses: {
+      200: jsonResponse('OpenAPI 3.1 document generated from the routes.', z.looseObject({})),
+      ...UNAUTHORIZED,
+    },
+  }),
+  openAPIRouteHandler(app, openApiOptions()),
+);
 
 // ---------------------------------------------------------------------------
 // Static SPA (production only) — guarded so dev without a build doesn't crash.

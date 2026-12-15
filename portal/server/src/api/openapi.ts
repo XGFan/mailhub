@@ -99,26 +99,17 @@ export const DOWNLOAD_RESPONSES = {
 /** Matches the `mutationLimiter` / `searchLimiter` token buckets in api/index.ts. */
 export const RATE_LIMIT_NOTE = 'Rate limit: burst of 30, refilled at 10 per second.';
 
-type Base = '/api' | '/v1';
-
-/** The overview at the top of the document for one prefix, written for agents. */
-function overview(base: Base): string {
-  const auth =
-    base === '/v1'
-      ? [
-          "Every request needs a key from the server's `CLIENT_API_KEYS`, sent as",
-          '`X-API-Key: <key>` or `Authorization: Bearer <key>`; otherwise 401',
-          '`unauthorized`.',
-        ]
-      : [
-          "This is the web UI's backend; in production it sits behind the tinyauth login.",
-          'Clients outside the cluster use the same API under `/v1` with a key instead.',
-          'Here a key is needed only when the server sets `API_KEYS`: then every `/api/*`',
-          'request (this document included) needs `X-API-Key: <key>` or',
-          '`Authorization: Bearer <key>`, otherwise 401 `unauthorized`. `/healthz` and',
-          '`/readyz` are always open. `POST /api/signal` has its own key and is meant for',
-          'the Cloudflare Worker only.',
-        ];
+function overview(): string {
+  const base = '/api';
+  const auth = [
+    "This is the web UI's backend; in production it sits behind the tinyauth login.",
+    'Clients outside the cluster use the client API under `/v1` with a key instead.',
+    'Here a key is needed only when the server sets `API_KEYS`: then every `/api/*`',
+    'request (this document included) needs `X-API-Key: <key>` or',
+    '`Authorization: Bearer <key>`, otherwise 401 `unauthorized`. `/healthz` and',
+    '`/readyz` are always open. `POST /api/signal` has its own key and is meant for',
+    'the Cloudflare Worker only.',
+  ];
   return [
     'Personal email archive. Inbound mail for the catch-all domains is parsed into',
     'Postgres; this API searches and reads it, stars or deletes messages, manages',
@@ -157,18 +148,14 @@ const apiKeySchemes = {
   },
 } as const;
 
-/** Options for the document served at `<base>/openapi.json`; the test uses the same. */
-export function openApiOptions(base: Base): Partial<GenerateSpecOptions> {
-  const client = base === '/v1';
-  // /v1 always needs a key. /api follows API_KEYS as read at startup: set, a key
-  // is required; unset, none is (`{}` = anonymous; a key sent anyway is ignored).
-  const keyRequired = client || config.apiKeys.length > 0;
+export function openApiOptions(): Partial<GenerateSpecOptions> {
+  const keyRequired = config.apiKeys.length > 0;
   return {
     documentation: {
       info: {
-        title: client ? 'MailHub Client API' : 'MailHub Portal API',
+        title: 'MailHub Portal API',
         version: '1.0.0',
-        description: overview(base),
+        description: overview(),
       },
       servers: [{ url: '/', description: 'The portal serving this document' }],
       security: keyRequired
@@ -181,15 +168,10 @@ export function openApiOptions(base: Base): Partial<GenerateSpecOptions> {
         { name: 'Other', description: 'Probes, settings and this document.' },
       ],
       components: {
-        securitySchemes: client
-          ? apiKeySchemes
-          : { ...apiKeySchemes, SignalKey: { type: 'apiKey', in: 'header', name: 'X-Signal-Key' } },
+        securitySchemes: { ...apiKeySchemes, SignalKey: { type: 'apiKey', in: 'header', name: 'X-Signal-Key' } },
       },
     },
-    // Each document covers its own prefix. The root probes go in the /api one only:
-    // the client listener behind the public Ingress serves nothing but /v1/*.
-    exclude: client ? [/^\/api\//, '/healthz', '/readyz'] : [/^\/v1\//],
-    // The default would drop `<base>/openapi.json`: it treats a dotted last segment as a static file.
+    // Include /api/openapi.json despite its file extension.
     excludeStaticFile: false,
     // PortalSettings is both a request and a response body; keep it one component.
     ignoreClosedOutputs: true,

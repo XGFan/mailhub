@@ -7,12 +7,13 @@
  * is irrelevant here). The point under test is the gate, not the handler.
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { app, clientApp } from '../src/api/index';
+import { app } from '../src/api/index';
+import { createClientApp } from '../src/api/client';
+import { parseClientKeys } from '../src/api/joy-api';
 import { config } from '../src/config';
 import { pool } from '../src/db/client';
 
 const original = [...config.apiKeys];
-const originalClientKeys = [...config.clientApiKeys];
 const KEY = 'a1b2c3-secret-key';
 
 // A non-Bearer Authorization header ("user:pass" base64) used to prove it never
@@ -25,7 +26,6 @@ function probe(headers?: Record<string, string>) {
 
 afterEach(() => {
   config.apiKeys = [...original];
-  config.clientApiKeys = [...originalClientKeys];
 });
 
 afterAll(async () => {
@@ -97,68 +97,40 @@ describe('API-key gate — enabled', () => {
   });
 });
 
-describe('client API gate (/v1, CLIENT_API_KEYS)', () => {
-  const CLIENT_KEY = 'client-secret-key';
-  const v1 = (headers?: Record<string, string>) =>
-    app.request('/v1/ingest/run', { method: 'POST', headers });
+describe('client listener', () => {
+  const client = createClientApp(parseClientKeys('script:test-token'));
+  const headers = { Authorization: 'Bearer test-token' };
 
-  it('hides /v1 (404) while no client key is configured, even with a key presented', async () => {
-    config.clientApiKeys = [];
-    expect((await v1({ 'X-API-Key': CLIENT_KEY })).status).toBe(404);
-  });
+  it.each(['unnamed', 'name:', ':token', 'name:a,name:b', 'name:a,'])(
+    'rejects malformed client configuration %s', raw => {
+      expect(() => parseClientKeys(raw)).toThrow(/CLIENT_API_KEYS/);
+    },
+  );
 
-  it('401s without a key or with a wrong one', async () => {
-    config.clientApiKeys = [CLIENT_KEY];
-    expect((await v1()).status).toBe(401);
-    expect((await v1({ 'X-API-Key': 'wrong' })).status).toBe(401);
-  });
-
-  it('accepts a client key via X-API-Key or Authorization: Bearer', async () => {
-    config.clientApiKeys = [CLIENT_KEY];
-    for (const headers of [{ 'X-API-Key': CLIENT_KEY }, { Authorization: `Bearer ${CLIENT_KEY}` }]) {
-      const status = (await v1(headers)).status;
-      expect(status).not.toBe(401);
-      expect(status).not.toBe(404);
-    }
-  });
-
-  it('is independent of API_KEYS in both directions', async () => {
-    config.clientApiKeys = [CLIENT_KEY];
+  it('requires a client Bearer key independent of API_KEYS', async () => {
     config.apiKeys = [KEY];
-    // An API_KEYS key does not open /v1, and a client key does not open /api.
-    expect((await v1({ 'X-API-Key': KEY })).status).toBe(401);
-    expect((await probe({ 'X-API-Key': CLIENT_KEY })).status).toBe(401);
-    // With API_KEYS off, /api stays open no matter what CLIENT_API_KEYS holds.
-    config.apiKeys = [];
-    expect((await probe()).status).not.toBe(401);
-  });
-});
-
-describe('client listener (CLIENT_PORT, behind the public Ingress)', () => {
-  const CLIENT_KEY = 'client-secret-key';
-  const withKey = { headers: { 'X-API-Key': CLIENT_KEY } };
-
-  it('serves the keyed /v1 routes', async () => {
-    config.clientApiKeys = [CLIENT_KEY];
-    expect((await clientApp.request('/v1/openapi.json', withKey)).status).toBe(200);
-    expect((await clientApp.request('/v1/openapi.json')).status).toBe(401);
+    for (const auth of [{ Authorization: 'Bearer wrong' }, { Authorization: 'Bearer ' + KEY },
+      { 'X-API-Key': 'test-token' }]) {
+      const res = await client.request('/v1/mails', { headers: auth });
+      expect(res.status).toBe(401);
+      expect(res.headers.get('WWW-Authenticate')).toBe('Bearer');
+    }
+    expect((await probe(headers)).status).toBe(401);
+    expect((await app.request('/v1/mails', { headers })).status).toBe(404);
   });
 
-  it('serves nothing outside /v1, including dot-segment paths that resolve there', async () => {
-    config.clientApiKeys = [CLIENT_KEY];
-    for (const path of [
-      '/api/openapi.json',
-      '/healthz',
-      '/',
-      '/v1/../api/openapi.json',
-      '/v1/%2e%2e/api/openapi.json',
-      // Keyed, but no such route: must not fall back to the SPA (when it is built).
-      '/v1',
-      '/v1/unknown',
-      '/%761/unknown',
+  it('isolates the allowlist even after path normalization', async () => {
+    for (const [method, path] of [
+      ['GET', '/api/openapi.json'], ['GET', '/healthz'], ['GET', '/readyz'], ['GET', '/'],
+      ['GET', '/v1/../api/openapi.json'], ['GET', '/v1/%2e%2e/api/openapi.json'],
+      ['GET', '/v1'], ['GET', '/v1/unknown'], ['GET', '/%761/unknown'],
+      ['GET', '/v1/settings'], ['PUT', '/v1/settings'], ['GET', '/v1/block-rules'],
+      ['POST', '/v1/ingest/run'], ['POST', '/v1/signal'], ['POST', '/openapi.json'],
+      ['DELETE', '/v1/mails/00000000-0000-4000-8000-000000000000'],
     ]) {
-      const res = await clientApp.request(path, withKey);
+      const res = await client.request(path, { method, headers });
       expect(res.status, path).toBe(404);
+      expect(await res.json()).toEqual({ error: 'not_found', message: 'Not found' });
     }
   });
 });

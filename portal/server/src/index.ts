@@ -25,7 +25,7 @@ async function main(): Promise<void> {
   serve({ fetch: app.fetch, port: config.port });
   console.log(`[portal] API listening on http://0.0.0.0:${config.port}`);
   serve({ fetch: clientApp.fetch, port: config.clientPort });
-  console.log(`[portal] client API (/v1 only) listening on http://0.0.0.0:${config.clientPort}`);
+  console.log(`[portal] client API listening on http://0.0.0.0:${config.clientPort}`);
 
   startPolling();
   startPurgeScheduler();

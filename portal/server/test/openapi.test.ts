@@ -1,70 +1,54 @@
-/**
- * The OpenAPI documents are generated from describeRoute() on each route, and a
- * route without one silently drops out of them. This guards that: every route
- * the app registers under a prefix must appear in that prefix's document, and
- * nothing else. DB-free — no handler's DB path runs.
- */
-import { generateSpecs } from 'hono-openapi';
 import { inspectRoutes } from 'hono/dev';
-import { afterEach, describe, expect, it } from 'vitest';
-import { app } from '../src/api/index';
-import { openApiOptions } from '../src/api/openapi';
+import { expect, it } from 'vitest';
+import { app, clientApp } from '../src/api/index';
 import { config } from '../src/config';
 
-const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'patch', 'head', 'options']);
-const originalClientKeys = [...config.clientApiKeys];
-
-afterEach(() => {
-  config.clientApiKeys = [...originalClientKeys];
+it('documents exactly the programmatic operations and their errors without requiring a key', async () => {
+  const routes = inspectRoutes(clientApp)
+    .filter(r => r.method !== 'ALL' && r.path !== '/openapi.json' && r.path !== '/v1/openapi.json')
+    .map(r => `${r.method} ${r.path.replace(/:(\w+)/g, '{$1}')}`);
+  const res = await clientApp.request('/openapi.json');
+  expect(res.status).toBe(200);
+  const spec = await res.json();
+  expect(spec).toMatchObject({
+    openapi: '3.1.0',
+    info: { title: 'MailHub', version: '1', summary: expect.any(String),
+      description: expect.stringContaining('Ask the owner for a client key') },
+    servers: [{ url: config.publicUrl }],
+    security: [{ BearerAuth: [] }],
+    'x-conventions': 'joy-v1',
+  });
+  const documented = [];
+  for (const path of Object.keys(spec.paths)) {
+    for (const method of Object.keys(spec.paths[path])) {
+      const op = spec.paths[path][method];
+      documented.push(`${method.toUpperCase()} ${path}`);
+      expect(op.operationId).toMatch(/^[a-z][A-Za-z]+$/);
+      expect(op.summary).toBeTruthy();
+      for (const status of [401, 404, 422, 500]) {
+        expect(op.responses[status].content['application/json'].schema.$ref).toBe('#/components/schemas/Error');
+      }
+    }
+  }
+  expect(documented.sort()).toEqual([...new Set(routes)].sort());
+  expect(documented).toHaveLength(5);
+  expect(spec.components.schemas.Error.required).toContain('message');
+  expect(spec.paths['/v1/mails'].get.parameters.map((p: { name: string }) => p.name))
+    .toEqual(['cursor', 'limit', 'q', 'field', 'sort', 'include_spam', 'favorite']);
+  expect(spec.paths['/v1/mails/{id}/raw'].get.responses[200].content['application/octet-stream'].schema)
+    .toMatchObject({ type: 'string', format: 'binary' });
 });
 
-/**
- * "METHOD /path/{param}" for every concrete route under `base` (for /api also
- * the probes at the root). Not filtered on isMiddleware: Hono flags any two-argument handler
- * as middleware, so a real route written as (c, next) => … would slip through.
- * Gates from use() register as ALL, and the SPA fallback is GET * (or /*).
- */
-function servedRoutes(base: '/api' | '/v1'): string[] {
-  const routes = inspectRoutes(app)
-    .filter((r) => r.method !== 'ALL' && r.path !== '*' && r.path !== '/*')
-    .filter((r) => (base === '/v1') === r.path.startsWith('/v1/'))
-    .map((r) => `${r.method} ${r.path.replace(/:(\w+)/g, '{$1}')}`);
-  return [...new Set(routes)].sort();
-}
-
-function documentedRoutes(paths: Record<string, object>): string[] {
-  return Object.entries(paths)
-    .flatMap(([path, item]) =>
-      Object.keys(item)
-        .filter((key) => HTTP_METHODS.has(key))
-        .map((method) => `${method.toUpperCase()} ${path}`),
-    )
-    .sort();
-}
-
-describe.each(['/api', '/v1'] as const)('generated OpenAPI document for %s', (base) => {
-  it('documents exactly the routes the server registers there', async () => {
-    const spec = await generateSpecs(app, openApiOptions(base));
-    expect(servedRoutes(base).length).toBeGreaterThan(2);
-    expect(documentedRoutes(spec.paths ?? {})).toEqual(servedRoutes(base));
-  });
+it('redirects the old document without a key', async () => {
+  const res = await clientApp.request('/v1/openapi.json');
+  expect(res.status).toBe(302);
+  expect(res.headers.get('Location')).toBe('/openapi.json');
 });
 
-describe('serving the documents', () => {
-  it('serves /api/openapi.json', async () => {
-    const res = await app.request('/api/openapi.json');
-    expect(res.status).toBe(200);
-    const spec = (await res.json()) as { openapi: string; paths: Record<string, object> };
-    expect(spec.openapi).toBe('3.1.0');
-    expect(documentedRoutes(spec.paths)).toEqual(servedRoutes('/api'));
-  });
-
-  it('serves /v1/openapi.json to a client key, declaring the key required', async () => {
-    config.clientApiKeys = ['client-key'];
-    const res = await app.request('/v1/openapi.json', { headers: { 'X-API-Key': 'client-key' } });
-    expect(res.status).toBe(200);
-    const spec = (await res.json()) as { security: object[]; paths: Record<string, object> };
-    expect(spec.security).toEqual([{ ApiKeyHeader: [] }, { BearerAuth: [] }]);
-    expect(documentedRoutes(spec.paths)).toEqual(servedRoutes('/v1'));
-  });
+it('keeps the internal web document separate', async () => {
+  const res = await app.request('/api/openapi.json');
+  expect(res.status).toBe(200);
+  const spec = await res.json();
+  expect(spec.paths['/api/settings']).toBeDefined();
+  expect(spec.paths['/v1/mails']).toBeUndefined();
 });

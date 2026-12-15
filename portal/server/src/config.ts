@@ -8,7 +8,7 @@ export interface Config {
   /** HTTP port the portal API listens on. */
   port: number;
   /**
-   * Port of the client listener, which serves only `/v1/*` (see clientApp in
+   * Port of the client listener, which serves `/v1/*` and `/openapi.json` (see clientApp in
    * api/index.ts); the tinyauth-free Ingress must point here, never at `port`.
    */
   clientPort: number;
@@ -36,13 +36,7 @@ export interface Config {
    * default. Parsed from the comma-separated `API_KEYS` env var.
    */
   apiKeys: string[];
-  /**
-   * Keys for the client API under `/v1/*` (callers outside the cluster; its
-   * Ingress skips tinyauth). Always required there; empty (unset) hides `/v1/*`
-   * (404). Independent of `apiKeys`. Parsed from the comma-separated
-   * `CLIENT_API_KEYS` env var.
-   */
-  clientApiKeys: string[];
+  publicUrl: string;
   /**
    * Optional shared secret gating the Worker "new mail" nudge (`POST /api/signal`).
    * Empty (unset) hides that endpoint (404) — off by default, independent of
@@ -86,7 +80,7 @@ export const config: Config = {
   maxMailBytes: num('MAX_MAIL_BYTES', 27_262_976),
   retentionDays: num('RETENTION_DAYS', 7),
   apiKeys: arr('API_KEYS'),
-  clientApiKeys: arr('CLIENT_API_KEYS'),
+  publicUrl: str('PUBLIC_URL', 'http://localhost:8788'),
   signalKey: str('SIGNAL_KEY'),
 };
 
@@ -100,9 +94,5 @@ export const config: Config = {
     console.warn(
       '[config] API_KEYS is set but no valid keys parsed from it — the /api/* gate stays OPEN.',
     );
-  }
-  const rawClientKeys = process.env.CLIENT_API_KEYS;
-  if (rawClientKeys !== undefined && rawClientKeys.trim() !== '' && config.clientApiKeys.length === 0) {
-    console.warn('[config] CLIENT_API_KEYS is set but no valid keys parsed from it — /v1/* stays hidden (404).');
   }
 }

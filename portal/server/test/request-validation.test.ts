@@ -7,7 +7,6 @@
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { app } from '../src/api/index';
-import { config } from '../src/config';
 import { pool } from '../src/db/client';
 
 afterAll(async () => {
@@ -50,17 +49,5 @@ describe('malformed ids', () => {
     const res = await app.request(path, { method });
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'not_found' });
-  });
-
-  it('does the same under /v1', async () => {
-    const original = [...config.clientApiKeys];
-    config.clientApiKeys = ['client-key'];
-    try {
-      const res = await app.request('/v1/mails/not-a-uuid', { headers: { 'X-API-Key': 'client-key' } });
-      expect(res.status).toBe(404);
-      expect(await res.json()).toEqual({ error: 'not_found' });
-    } finally {
-      config.clientApiKeys = original;
-    }
   });
 });

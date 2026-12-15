@@ -1,6 +1,8 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
+import { afterCursor } from '../src/api/client-search';
+import { encodeCursor } from '../src/api/joy-api';
 import { mails } from '../src/db/schema';
 import {
   buildOrderBy,
@@ -147,5 +149,25 @@ describe('buildWhereClause SQL', () => {
     expect(lower).toContain('order by');
     expect(lower).toContain('"date" asc nulls first');
     expect(lower).toContain('received_at" asc');
+  });
+});
+
+describe('client cursor ordering', () => {
+  const received_at = '2026-01-01T00:00:00.000Z';
+  const id = '00000000-0000-4000-8000-000000000001';
+
+  it.each([
+    [false, received_at, 'IS NULL OR', '<'],
+    [true, received_at, undefined, '>'],
+    [false, null, 'IS NULL AND', '<'],
+    [true, null, 'IS NOT NULL OR', '>'],
+  ] as const)('seeks after ascending=%s sent_at=%s', (ascending, sent_at, nullCase, op) => {
+    const cursor = encodeCursor({ sent_at, received_at, id });
+    const { sql, params } = db.select({ id: mails.id }).from(mails)
+      .where(afterCursor(cursor, ascending)).toSQL();
+    expect(sql).toContain(` ${op} (`);
+    if (nullCase) expect(sql).toContain(nullCase);
+    else expect(sql).not.toContain('IS NULL');
+    expect(params).toEqual(sent_at ? [sent_at, received_at, id] : [received_at, id]);
   });
 });

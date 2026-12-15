@@ -1,59 +1,52 @@
 # MailHub REST API
 
-The endpoint reference is **generated from the code**: the portal serves one
-OpenAPI 3.1 document per API prefix — `GET /v1/openapi.json` for the
-[client API](#client-api-v1) and `GET /api/openapi.json` for the web UI's
-backend — built by [hono-openapi](https://github.com/rhinobase/hono-openapi)
-from each route's `describeRoute()` and the zod schemas in `@mailhub/shared`
-(the same schemas the server validates request bodies with). Hand it to an AI
-agent, a client generator or Swagger UI:
-
-```bash
-# from anywhere: the client API, with a CLIENT_API_KEYS key
-curl -s -H "X-API-Key: <key>" https://mail.test4x.com/v1/openapi.json
-# from the LAN (tinyauth lets it through) or a local dev server
-curl -s https://mail.test4x.com/api/openapi.json
-curl -s http://localhost:8787/api/openapi.json
-```
-
-The document's `info.description` is written for agents: authentication,
-conventions and the common tasks (e.g. reading a verification code sent to one
-address). Every operation has an `operationId`, a summary, its parameters and
-body schemas, and every response it can return.
-
-**Changing the API:** add a `describeRoute()` to every new route
-(`test/openapi.test.ts` fails for a route missing from the document), and change
-request/response shapes in `shared/src/index.ts` — the web client's types, the
-server's body validation and the document all follow from there.
-
-This file keeps what a schema can't say: how to set up authentication, and the
-behavior behind a few endpoints.
+MailHub generates two OpenAPI 3.1 documents from Hono routes and Zod schemas.
+Agents and scripts use `GET /openapi.json` on the client listener. The web UI
+backend keeps its own document at `GET /api/openapi.json` on the main listener.
 
 ## Client API (`/v1`)
 
-`/v1/*` serves the same routes as `/api/*` (all but the Worker's `/api/signal`)
-for callers outside the cluster: AI agents, scripts, other services. It follows
-the cluster's convention for client APIs: its own Ingress
-(`mail.test4x.com/v1/`, priority 100) skips tinyauth, and the service checks the
-key itself. Everything else on the host (`/`, `/api/*`) stays behind tinyauth.
+Route the public `/v1/*` and `/openapi.json` paths to **CLIENT_PORT** (default
+8788). The client listener has its own routes, so a path such as
+`/v1/../api/mails` cannot reach the web backend. Set `PUBLIC_URL` to the public
+base URL advertised in OpenAPI (default `http://localhost:8788`).
+`GET /openapi.json` is public. `GET /v1/openapi.json` redirects there with 302.
 
-That Ingress must target the **client port** (`CLIENT_PORT`, default 8788), not
-the main one. Ingresses route on the raw path, while the server's URL parsing
-resolves dot segments: on the main port a raw `/v1/../api/mails` (or
-`/v1/%2e%2e/api/mails`) would be served as `/api/mails`, past tinyauth and the
-key gate. The client port passes on only what is still `/v1/*` after parsing and
-answers everything else 404.
+Configure `CLIENT_API_KEYS=agent:<key1>,script:<key2>` with a unique name
+for each caller. Malformed entries and duplicate names stop startup. Remove
+an entry and restart to revoke access. With no configured keys the client
+operations return 404. Ask the owner for a client key and send only its
+secret as `Authorization: Bearer <key>`. A missing or invalid key returns
+401. Web `API_KEYS` are independent.
 
-- Keys come from `CLIENT_API_KEYS` (comma-separated), sent as `X-API-Key: <key>`
-  or `Authorization: Bearer <key>` and compared timing-safe. A missing or wrong
-  key gets 401 `unauthorized`.
-- While `CLIENT_API_KEYS` is unset, every `/v1/*` path answers 404: a missing
-  secret leaves the prefix closed, never open.
-- Independent of `API_KEYS`: neither list opens the other prefix.
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/v1/mails` | List or search by `q` and `field` (to, from, subject or all) |
+| GET | `/v1/mails/{id}` | Read bodies and attachment metadata |
+| GET | `/v1/mails/{id}/raw` | Download the original .eml |
+| GET | `/v1/attachments/{id}` | Download bytes using an attachment ID |
+| PUT | `/v1/mails/{id}/favorite` | Send JSON `{"favorite":true}` to star or `{"favorite":false}` to unstar |
+
+Settings, block rules, manual ingest and deletion stay on the web backend.
+The client list defaults to newest first and excludes spam. Use
+`sort=date-asc`, `include_spam=true` or `favorite=true` to adjust the results.
+Set `limit` from 1 to 100 (default 20). Read `items` and, while `has_more` is
+true, pass `next_cursor` as `cursor` with the same filters and sort order.
+The final page has `next_cursor: null`. Only the web backend uses `page` and
+`pageSize`.
 
 ```bash
-curl -s -H "X-API-Key: <key>" "https://mail.test4x.com/v1/mails?q=me@example.com&field=to"
+curl -s http://localhost:8788/openapi.json
+curl -s -H "Authorization: Bearer $CLIENT_KEY" \
+  "http://localhost:8788/v1/mails?q=me%40example.org&field=to&limit=5"
 ```
+
+For a verification code, check the recipient and sender on the newest matches,
+then fetch the message and read `text_body` or `html_sanitized`. JSON uses
+snake_case and UTC RFC 3339 timestamps (`sent_at`, `received_at`). Errors
+contain `error` and `message`. Search and star updates each allow bursts of
+30 per caller and refill at 10 per second. On 429 `rate_limited`, wait the
+number of seconds in `Retry-After`.
 
 ## Authentication
 
