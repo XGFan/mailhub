@@ -1,11 +1,13 @@
 /**
- * JSON bodies are validated with the shared zod schemas (the same ones the
- * OpenAPI document is generated from). These pin the behavior the routes had
- * before the switch: bad bodies answer in the API's own error shape. DB-free:
- * every request below is rejected before its handler touches the database.
+ * Requests the API rejects up front. JSON bodies are validated with the shared
+ * zod schemas (the same ones the OpenAPI document is generated from) and answer
+ * in the API's own error shape; a malformed id is a 404 instead of a failed
+ * uuid cast (500). DB-free: every request below is rejected before its handler
+ * touches the database.
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { app } from '../src/api/index';
+import { config } from '../src/config';
 import { pool } from '../src/db/client';
 
 afterAll(async () => {
@@ -33,5 +35,32 @@ describe('JSON body validation', () => {
     const res = await send('PUT', '/api/settings', '{not json');
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'invalid_json' });
+  });
+});
+
+describe('malformed ids', () => {
+  it.each([
+    ['GET', '/api/mails/not-a-uuid'],
+    ['GET', '/api/mails/not-a-uuid/raw'],
+    ['PUT', '/api/mails/not-a-uuid/favorite'],
+    ['DELETE', '/api/mails/not-a-uuid'],
+    ['GET', '/api/attachments/not-a-uuid'],
+    ['DELETE', '/api/block-rules/not-a-uuid'],
+  ])('%s %s answers 404 not_found before querying the database', async (method, path) => {
+    const res = await app.request(path, { method });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'not_found' });
+  });
+
+  it('does the same under /v1', async () => {
+    const original = [...config.clientApiKeys];
+    config.clientApiKeys = ['client-key'];
+    try {
+      const res = await app.request('/v1/mails/not-a-uuid', { headers: { 'X-API-Key': 'client-key' } });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'not_found' });
+    } finally {
+      config.clientApiKeys = original;
+    }
   });
 });

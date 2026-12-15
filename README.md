@@ -3,7 +3,7 @@
 A single-user email system: a **Cloudflare Worker** ingests inbound mail via Email Routing and buffers it in R2, and a **self-hosted portal** (running on your k8s cluster) parses the mail into Postgres and serves a quality web UI to read and search your archive.
 
 > [!WARNING]
-> **This portal has NO authentication by default, by design.** Anyone who can reach it can read every message — including password-reset links, magic links, and OTP codes. It must ship **cluster-internal only** (`Service: ClusterIP`, no `Ingress`/`LoadBalancer`) behind a `NetworkPolicy`. Reach it via `kubectl port-forward`, a VPN/Tailscale, or a private Cloudflare Access tunnel. **Never add a public Ingress — that makes your entire mail archive world-readable.** Optionally, set `API_KEYS` to require an API key on all `/api/*` requests (for scripts/other clients) — see [`docs/API.md`](docs/API.md#authentication); this is an extra layer, not a substitute for network isolation.
+> **This portal has NO authentication by default, by design.** Anyone who can reach it can read every message — including password-reset links, magic links, and OTP codes. It must ship **cluster-internal only** (`Service: ClusterIP`, no `Ingress`/`LoadBalancer`) behind a `NetworkPolicy`. Reach it via `kubectl port-forward`, a VPN/Tailscale, or a private Cloudflare Access tunnel. **Never add a public Ingress — that makes your entire mail archive world-readable.** The one exception is the client API `/v1/*`, which always requires a `CLIENT_API_KEYS` key and is hidden while none is set (see [`docs/API.md`](docs/API.md#client-api-v1)). Optionally, set `API_KEYS` to require an API key on all `/api/*` requests (for scripts/other clients) — see [`docs/API.md`](docs/API.md#authentication); this is an extra layer, not a substitute for network isolation.
 
 ## Architecture
 
@@ -30,6 +30,7 @@ Cloudflare Email Routing ──► Worker email() handler        [FREE, no parsi
      │            /api/block-rules (拒收 by address/domain, dropped at ingest),
      │            /api/openapi.json (OpenAPI 3.1, generated from the routes)
      │            [optional API-key gate on /api/* via API_KEYS]
+     ├─ /v1/*: the same API for external clients, always keyed (CLIENT_API_KEYS)
      └─ React + Tailwind + shadcn/ui  (responsive two-pane client, collapsible
         sidebar, star/delete actions) 
         ← existing k8s Postgres (least-privilege role, schema "mailhub")

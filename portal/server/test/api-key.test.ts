@@ -7,11 +7,12 @@
  * is irrelevant here). The point under test is the gate, not the handler.
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { app } from '../src/api/index';
+import { app, clientApp } from '../src/api/index';
 import { config } from '../src/config';
 import { pool } from '../src/db/client';
 
 const original = [...config.apiKeys];
+const originalClientKeys = [...config.clientApiKeys];
 const KEY = 'a1b2c3-secret-key';
 
 // A non-Bearer Authorization header ("user:pass" base64) used to prove it never
@@ -24,6 +25,7 @@ function probe(headers?: Record<string, string>) {
 
 afterEach(() => {
   config.apiKeys = [...original];
+  config.clientApiKeys = [...originalClientKeys];
 });
 
 afterAll(async () => {
@@ -92,5 +94,71 @@ describe('API-key gate — enabled', () => {
     const res = await app.request('/healthz');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
+  });
+});
+
+describe('client API gate (/v1, CLIENT_API_KEYS)', () => {
+  const CLIENT_KEY = 'client-secret-key';
+  const v1 = (headers?: Record<string, string>) =>
+    app.request('/v1/ingest/run', { method: 'POST', headers });
+
+  it('hides /v1 (404) while no client key is configured, even with a key presented', async () => {
+    config.clientApiKeys = [];
+    expect((await v1({ 'X-API-Key': CLIENT_KEY })).status).toBe(404);
+  });
+
+  it('401s without a key or with a wrong one', async () => {
+    config.clientApiKeys = [CLIENT_KEY];
+    expect((await v1()).status).toBe(401);
+    expect((await v1({ 'X-API-Key': 'wrong' })).status).toBe(401);
+  });
+
+  it('accepts a client key via X-API-Key or Authorization: Bearer', async () => {
+    config.clientApiKeys = [CLIENT_KEY];
+    for (const headers of [{ 'X-API-Key': CLIENT_KEY }, { Authorization: `Bearer ${CLIENT_KEY}` }]) {
+      const status = (await v1(headers)).status;
+      expect(status).not.toBe(401);
+      expect(status).not.toBe(404);
+    }
+  });
+
+  it('is independent of API_KEYS in both directions', async () => {
+    config.clientApiKeys = [CLIENT_KEY];
+    config.apiKeys = [KEY];
+    // An API_KEYS key does not open /v1, and a client key does not open /api.
+    expect((await v1({ 'X-API-Key': KEY })).status).toBe(401);
+    expect((await probe({ 'X-API-Key': CLIENT_KEY })).status).toBe(401);
+    // With API_KEYS off, /api stays open no matter what CLIENT_API_KEYS holds.
+    config.apiKeys = [];
+    expect((await probe()).status).not.toBe(401);
+  });
+});
+
+describe('client listener (CLIENT_PORT, behind the public Ingress)', () => {
+  const CLIENT_KEY = 'client-secret-key';
+  const withKey = { headers: { 'X-API-Key': CLIENT_KEY } };
+
+  it('serves the keyed /v1 routes', async () => {
+    config.clientApiKeys = [CLIENT_KEY];
+    expect((await clientApp.request('/v1/openapi.json', withKey)).status).toBe(200);
+    expect((await clientApp.request('/v1/openapi.json')).status).toBe(401);
+  });
+
+  it('serves nothing outside /v1, including dot-segment paths that resolve there', async () => {
+    config.clientApiKeys = [CLIENT_KEY];
+    for (const path of [
+      '/api/openapi.json',
+      '/healthz',
+      '/',
+      '/v1/../api/openapi.json',
+      '/v1/%2e%2e/api/openapi.json',
+      // Keyed, but no such route: must not fall back to the SPA (when it is built).
+      '/v1',
+      '/v1/unknown',
+      '/%761/unknown',
+    ]) {
+      const res = await clientApp.request(path, withKey);
+      expect(res.status, path).toBe(404);
+    }
   });
 });

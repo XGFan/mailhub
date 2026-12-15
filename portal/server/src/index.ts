@@ -1,5 +1,5 @@
 import { serve } from '@hono/node-server';
-import { app } from './api/index';
+import { app, clientApp } from './api/index';
 import { config } from './config';
 import { runMigrations } from './db/migrate';
 import { startPolling } from './ingestor';
@@ -24,6 +24,8 @@ async function main(): Promise<void> {
 
   serve({ fetch: app.fetch, port: config.port });
   console.log(`[portal] API listening on http://0.0.0.0:${config.port}`);
+  serve({ fetch: clientApp.fetch, port: config.clientPort });
+  console.log(`[portal] client API (/v1 only) listening on http://0.0.0.0:${config.clientPort}`);
 
   startPolling();
   startPurgeScheduler();

@@ -104,12 +104,14 @@ All settings are environment variables (see `.env.example`):
 | `R2_SECRET_ACCESS_KEY` | Yes | — | R2 API token secret key |
 | `R2_BUCKET` | No | `mailhub-raw` | R2 bucket name |
 | `PORT` | No | `8787` | HTTP listen port |
+| `CLIENT_PORT` | No | `8788` | Client listener serving only `/v1/*`; the tinyauth-free Ingress targets it |
 | `POLL_INTERVAL_MS` | No | `60000` | Idle poll ceiling (ms) — top of the adaptive backoff ladder |
 | `ATTACHMENT_DIR` | No | `./data/attachments` | Where attachment files are written |
 | `MAX_MAIL_BYTES` | No | `27262976` | Reject messages larger than this |
 | `RETENTION_DAYS` | No | `7` | Auto-purge mail older than N days |
 | `API_KEYS` | No | — | Comma-separated keys gating `/api/*` (unset = open) |
 | `SIGNAL_KEY` | No | — | Shared secret gating `POST /api/signal` (unset = endpoint hidden) |
+| `CLIENT_API_KEYS` | No | — | Comma-separated keys for the client API `/v1/*`, always required there (unset = `/v1/*` hidden) |
 
 ## API endpoints
 
@@ -125,6 +127,8 @@ See [`docs/API.md`](../../docs/API.md) for full reference.
 - `POST /api/ingest/run` — manual ingest trigger ("Fetch now")
 - `POST /api/signal` — Worker "new mail" nudge (gated by `SIGNAL_KEY`; 404 when unset)
 - `GET/PUT /api/settings` — portal settings (showRemoteImages)
+- `/v1/*` — the same API (minus `/api/signal`) for clients outside the cluster, gated by `CLIENT_API_KEYS`
+- `GET /api/openapi.json`, `GET /v1/openapi.json` — generated OpenAPI documents
 
 ## Architecture
 

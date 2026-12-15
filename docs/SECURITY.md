@@ -23,6 +23,15 @@ replacement for network isolation: keys are compared timing-safely server-side,
 `/healthz`/`/readyz` and the static UI remain open, and with `API_KEYS` unset
 the portal behaves exactly as before.
 
+**Client API (`/v1/*`):** the one path meant to be reachable from the internet
+without the ingress login. It serves the same API as `/api/*` (minus the Worker
+signal) and **always** requires a key from `CLIENT_API_KEYS`; while that is unset
+the whole prefix answers 404, so a missing secret can never leave it open. Its
+Ingress routes only `/v1/`, and to a separate listener (`CLIENT_PORT`) that
+serves nothing but `/v1/*` after URL parsing; on the main port a raw
+`/v1/../api/mails` would resolve to `/api/mails` and skip both gates.
+Everything else stays behind tinyauth.
+
 ---
 
 ## Hard Invariants (must hold before shipping)
@@ -281,7 +290,7 @@ Only the first insert succeeds; duplicates are silently skipped.
 
 ## Known limitations
 
-1. **No app-level auth by default:** Every message is readable to anyone with network access. Mitigated by cluster-internal deployment; optionally hardened with the `API_KEYS` gate on `/api/*` (the static UI shell remains served regardless).
+1. **No app-level auth by default:** Every message is readable to anyone with network access. Mitigated by cluster-internal deployment; optionally hardened with the `API_KEYS` gate on `/api/*` (the static UI shell remains served regardless). The client API `/v1/*` is the exception that is reachable from outside, and only with a `CLIENT_API_KEYS` key.
 2. **Email header spoofing:** Headers like `From`, `To`, `Subject` can be spoofed by the sender. Mitigated by displaying the `Authentication-Results` header and using `toAddr` (envelope recipient) as the search anchor.
 3. **Email parsing bugs:** Complex MIME structures (especially older, malformed emails) may not parse correctly. Failed parses move to the `dead/` bucket (visible in R2 console, not surfaced in the UI).
 4. **PVC encryption at rest:** Attachments are stored on disk; the PVC is unencrypted by default. Mitigated by encrypting the PVC using your cluster's etcd encryption or a LUKS/dm-crypt layer.

@@ -147,6 +147,18 @@ app.use('/api/*', async (c, next) => {
   return c.json({ error: 'unauthorized', message: 'invalid or missing API key' }, 401);
 });
 
+// /v1/* is the same API for clients outside the cluster (AI agents, scripts). Its
+// Ingress skips tinyauth, so a key from CLIENT_API_KEYS is always required, and
+// with none configured the prefix stays hidden (404) instead of ever being open.
+// Independent of API_KEYS above, which only ever gates /api/*.
+app.use('/v1/*', async (c, next) => {
+  const keys = config.clientApiKeys;
+  if (keys.length === 0) return c.json({ error: 'not_found' }, 404);
+  const candidate = extractApiKey(c);
+  if (candidate && isValidApiKey(candidate, keys)) return next();
+  return c.json({ error: 'unauthorized', message: 'invalid or missing API key' }, 401);
+});
+
 // ---------------------------------------------------------------------------
 // In-memory token-bucket rate limiting (single-user; keyed by client hint).
 // ---------------------------------------------------------------------------
@@ -235,22 +247,21 @@ app.get(
   },
 );
 
-// GET /api/openapi.json — the API described for scripts and AI agents, generated
-// from the routes' describeRoute()/validator() annotations on first request. It
-// sits under /api/* on purpose, so the optional API-key gate covers it too.
-app.get(
-  '/api/openapi.json',
-  describeRoute({
-    operationId: 'getOpenApiDocument',
-    tags: ['Other'],
-    summary: 'This OpenAPI document',
-    responses: {
-      200: jsonResponse('OpenAPI 3.1 document generated from the routes.', z.looseObject({})),
-      ...UNAUTHORIZED,
-    },
-  }),
-  openAPIRouteHandler(app, openApiOptions),
-);
+// ---------------------------------------------------------------------------
+// The REST API proper. Its routes live on a sub-app mounted twice further down:
+// at /api (the web UI's backend) and at /v1 (the client API, gated above).
+// ---------------------------------------------------------------------------
+const api = new Hono();
+
+// Ids are Postgres uuids. Anything else makes the query itself fail (a 500), so
+// an id that cannot exist is answered like one that does not.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+for (const pattern of ['/mails/:id', '/mails/:id/*', '/attachments/:id', '/block-rules/:id']) {
+  api.use(pattern, async (c, next) => {
+    if (!UUID_RE.test(c.req.param('id') ?? '')) return c.json({ error: 'not_found' }, 404);
+    return next();
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Row -> API mappers (shared @mailhub types are the contract).
@@ -302,8 +313,8 @@ function toListItem(r: ListRow): MailListItem {
 // ---------------------------------------------------------------------------
 // GET /api/mails — validated, parameterized search.
 // ---------------------------------------------------------------------------
-app.get(
-  '/api/mails',
+api.get(
+  '/mails',
   describeRoute({
     operationId: 'listMails',
     tags: ['Mail'],
@@ -366,8 +377,8 @@ app.get(
 // ---------------------------------------------------------------------------
 // GET /api/mails/:id — full detail (sanitized html + attachment metadata).
 // ---------------------------------------------------------------------------
-app.get(
-  '/api/mails/:id',
+api.get(
+  '/mails/:id',
   describeRoute({
     operationId: 'getMail',
     parameters: ID_PARAMETER,
@@ -463,8 +474,8 @@ async function streamDownload(
 }
 
 // GET /api/mails/:id/raw — download the archived raw .eml.
-app.get(
-  '/api/mails/:id/raw',
+api.get(
+  '/mails/:id/raw',
   describeRoute({
     operationId: 'downloadRawMail',
     parameters: ID_PARAMETER,
@@ -485,8 +496,8 @@ app.get(
 );
 
 // GET /api/attachments/:id — forced download (never inline, nosniff).
-app.get(
-  '/api/attachments/:id',
+api.get(
+  '/attachments/:id',
   describeRoute({
     operationId: 'downloadAttachment',
     parameters: ID_PARAMETER,
@@ -511,8 +522,8 @@ app.get(
 // PUT /api/mails/:id/favorite — star / unstar. Starred mail is exempt from the
 // retention auto-purge (see purge.ts), so it survives past RETENTION_DAYS.
 // ---------------------------------------------------------------------------
-app.put(
-  '/api/mails/:id/favorite',
+api.put(
+  '/mails/:id/favorite',
   describeRoute({
     operationId: 'setMailFavorite',
     parameters: ID_PARAMETER,
@@ -558,8 +569,8 @@ app.put(
 // DELETE /api/mails/:id — hard delete: remove the row (attachments cascade via
 // the FK) plus the attachment files and the archived raw .eml from the PVC.
 // ---------------------------------------------------------------------------
-app.delete(
-  '/api/mails/:id',
+api.delete(
+  '/mails/:id',
   describeRoute({
     operationId: 'deleteMail',
     parameters: ID_PARAMETER,
@@ -611,8 +622,8 @@ app.delete(
 // ---------------------------------------------------------------------------
 // POST /api/ingest/run — debounced manual "Fetch now" (AC14).
 // ---------------------------------------------------------------------------
-app.post(
-  '/api/ingest/run',
+api.post(
+  '/ingest/run',
   describeRoute({
     operationId: 'runIngest',
     tags: ['Ingest'],
@@ -679,8 +690,8 @@ app.post(
 // ---------------------------------------------------------------------------
 // GET/PUT /api/settings — PortalSettings (showRemoteImages), single row.
 // ---------------------------------------------------------------------------
-app.get(
-  '/api/settings',
+api.get(
+  '/settings',
   describeRoute({
     operationId: 'getSettings',
     tags: ['Other'],
@@ -699,8 +710,8 @@ app.get(
   },
 );
 
-app.put(
-  '/api/settings',
+api.put(
+  '/settings',
   describeRoute({
     operationId: 'updateSettings',
     tags: ['Other'],
@@ -753,8 +764,8 @@ function isUniqueViolation(err: unknown): boolean {
   return e.code === '23505' || e.cause?.code === '23505';
 }
 
-app.get(
-  '/api/block-rules',
+api.get(
+  '/block-rules',
   describeRoute({
     operationId: 'listBlockRules',
     tags: ['Block rules'],
@@ -772,8 +783,8 @@ app.get(
   },
 );
 
-app.post(
-  '/api/block-rules',
+api.post(
+  '/block-rules',
   describeRoute({
     operationId: 'createBlockRule',
     tags: ['Block rules'],
@@ -821,8 +832,8 @@ app.post(
   },
 );
 
-app.delete(
-  '/api/block-rules/:id',
+api.delete(
+  '/block-rules/:id',
   describeRoute({
     operationId: 'deleteBlockRule',
     parameters: ID_PARAMETER,
@@ -847,6 +858,40 @@ app.delete(
     return c.body(null, 204);
   },
 );
+
+app.route('/api', api);
+app.route('/v1', api);
+
+// GET /api/openapi.json and /v1/openapi.json — the API described for scripts and
+// AI agents, generated from the routes' describeRoute() annotations on first
+// request; each covers its own prefix. Both sit behind their prefix's key gate.
+for (const base of ['/api', '/v1'] as const) {
+  app.get(
+    `${base}/openapi.json`,
+    describeRoute({
+      operationId: 'getOpenApiDocument',
+      tags: ['Other'],
+      summary: 'This OpenAPI document',
+      responses: {
+        200: jsonResponse('OpenAPI 3.1 document generated from the routes.', z.looseObject({})),
+        ...UNAUTHORIZED,
+      },
+    }),
+    openAPIRouteHandler(app, openApiOptions(base)),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Client listener (CLIENT_PORT). The tinyauth-free /v1/ Ingress points here, not
+// at the main port. Ingresses route on the raw path, while URL parsing resolves
+// dot segments (also written as %2e, or with backslashes): on the main port a raw
+// /v1/../api/mails is served as /api/mails, past tinyauth and the key gate alike.
+// This app passes on only what is /v1/* after parsing and answers the rest 404,
+// so through the public Ingress nothing but the keyed /v1 routes is reachable.
+// ---------------------------------------------------------------------------
+export const clientApp = new Hono();
+clientApp.all('/v1/*', (c) => app.fetch(c.req.raw, c.env));
+clientApp.notFound((c) => c.json({ error: 'not_found' }, 404));
 
 // ---------------------------------------------------------------------------
 // Static SPA (production only) — guarded so dev without a build doesn't crash.
@@ -876,10 +921,19 @@ const CONTENT_TYPES: Record<string, string> = {
 
 if (DIST_EXISTS) {
   app.get('*', async (c, next) => {
-    const pathname = new URL(c.req.url).pathname;
-    if (pathname.startsWith('/api/') || pathname === '/healthz' || pathname === '/readyz') {
+    // Excluded by the decoded routing path (c.req.path), the one the API routes
+    // matched on: an encoded /%761/x must not fall back to the SPA either.
+    const routePath = c.req.path;
+    if (
+      routePath.startsWith('/api/') ||
+      routePath === '/v1' ||
+      routePath.startsWith('/v1/') ||
+      routePath === '/healthz' ||
+      routePath === '/readyz'
+    ) {
       return next();
     }
+    const pathname = new URL(c.req.url).pathname;
     let rel = decodeURIComponent(pathname);
     if (rel === '/' || rel === '') rel = '/index.html';
     let filePath = path.resolve(DIST_DIR, `.${rel}`);

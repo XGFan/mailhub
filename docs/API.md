@@ -1,16 +1,19 @@
 # MailHub REST API
 
-The endpoint reference is **generated from the code**: the portal serves an
-OpenAPI 3.1 document at `GET /api/openapi.json`, built by
-[hono-openapi](https://github.com/rhinobase/hono-openapi) from each route's
-`describeRoute()` / `validator()` and the zod schemas in `@mailhub/shared` (the
-same schemas the server validates request bodies with). Hand it to an AI agent,
-a client generator or Swagger UI:
+The endpoint reference is **generated from the code**: the portal serves one
+OpenAPI 3.1 document per API prefix — `GET /v1/openapi.json` for the
+[client API](#client-api-v1) and `GET /api/openapi.json` for the web UI's
+backend — built by [hono-openapi](https://github.com/rhinobase/hono-openapi)
+from each route's `describeRoute()` and the zod schemas in `@mailhub/shared`
+(the same schemas the server validates request bodies with). Hand it to an AI
+agent, a client generator or Swagger UI:
 
 ```bash
-curl -s https://mail.test4x.com/api/openapi.json                    # API_KEYS unset
-curl -s -H "X-API-Key: <key>" https://mail.test4x.com/api/openapi.json
-curl -s http://localhost:8787/api/openapi.json                       # local dev server
+# from anywhere: the client API, with a CLIENT_API_KEYS key
+curl -s -H "X-API-Key: <key>" https://mail.test4x.com/v1/openapi.json
+# from the LAN (tinyauth lets it through) or a local dev server
+curl -s https://mail.test4x.com/api/openapi.json
+curl -s http://localhost:8787/api/openapi.json
 ```
 
 The document's `info.description` is written for agents: authentication,
@@ -26,7 +29,36 @@ server's body validation and the document all follow from there.
 This file keeps what a schema can't say: how to set up authentication, and the
 behavior behind a few endpoints.
 
+## Client API (`/v1`)
+
+`/v1/*` serves the same routes as `/api/*` (all but the Worker's `/api/signal`)
+for callers outside the cluster: AI agents, scripts, other services. It follows
+the cluster's convention for client APIs: its own Ingress
+(`mail.test4x.com/v1/`, priority 100) skips tinyauth, and the service checks the
+key itself. Everything else on the host (`/`, `/api/*`) stays behind tinyauth.
+
+That Ingress must target the **client port** (`CLIENT_PORT`, default 8788), not
+the main one. Ingresses route on the raw path, while the server's URL parsing
+resolves dot segments: on the main port a raw `/v1/../api/mails` (or
+`/v1/%2e%2e/api/mails`) would be served as `/api/mails`, past tinyauth and the
+key gate. The client port passes on only what is still `/v1/*` after parsing and
+answers everything else 404.
+
+- Keys come from `CLIENT_API_KEYS` (comma-separated), sent as `X-API-Key: <key>`
+  or `Authorization: Bearer <key>` and compared timing-safe. A missing or wrong
+  key gets 401 `unauthorized`.
+- While `CLIENT_API_KEYS` is unset, every `/v1/*` path answers 404: a missing
+  secret leaves the prefix closed, never open.
+- Independent of `API_KEYS`: neither list opens the other prefix.
+
+```bash
+curl -s -H "X-API-Key: <key>" "https://mail.test4x.com/v1/mails?q=me@example.com&field=to"
+```
+
 ## Authentication
+
+This section is about `/api/*`, the web UI's backend; clients outside the
+cluster use the [client API](#client-api-v1) instead.
 
 By default the portal has **no authentication** (it relies on network isolation —
 see [`SECURITY.md`](SECURITY.md)). Optionally, set the `API_KEYS` environment
