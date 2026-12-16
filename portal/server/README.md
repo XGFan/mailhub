@@ -111,7 +111,7 @@ All settings are environment variables (see `.env.example`):
 | `RETENTION_DAYS` | No | `7` | Auto-purge mail older than N days |
 | `API_KEYS` | No | — | Comma-separated keys gating `/api/*` (unset = open) |
 | `SIGNAL_KEY` | No | — | Shared secret gating `POST /api/signal` (unset = endpoint hidden) |
-| `CLIENT_API_KEYS` | No | — | Comma-separated keys for the client API `/v1/*`, always required there (unset = `/v1/*` hidden) |
+| `CLIENT_API_KEYS` | No | — | Comma-separated `name:key` entries for the client API `/v1/*` (sent as Bearer), always required there; malformed entries stop startup (unset = `/v1/*` hidden) |
 
 ## API endpoints
 
@@ -127,8 +127,8 @@ See [`docs/API.md`](../../docs/API.md) for full reference.
 - `POST /api/ingest/run` — manual ingest trigger ("Fetch now")
 - `POST /api/signal` — Worker "new mail" nudge (gated by `SIGNAL_KEY`; 404 when unset)
 - `GET/PUT /api/settings` — portal settings (showRemoteImages)
-- `/v1/*` — the same API (minus `/api/signal`) for clients outside the cluster, gated by `CLIENT_API_KEYS`
-- `GET /api/openapi.json`, `GET /v1/openapi.json` — generated OpenAPI documents
+- `/v1/*` — an allowlist (list/read/download/star) for clients outside the cluster, served on `CLIENT_PORT` and gated by `CLIENT_API_KEYS`
+- `GET /api/openapi.json` (web), `GET /openapi.json` on `CLIENT_PORT` (client) — generated OpenAPI documents
 
 ## Architecture
 

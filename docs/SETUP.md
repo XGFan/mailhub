@@ -345,7 +345,7 @@ Instead of `kubectl port-forward`, use a VPN:
 | `RETENTION_DAYS` | No | `7` | Auto-purge mail older than this many days |
 | `API_KEYS` | No | — | Comma-separated keys gating `/api/*` (unset = open) |
 | `SIGNAL_KEY` | No | — | Shared secret gating `POST /api/signal` (unset = hidden) |
-| `CLIENT_API_KEYS` | No | — | Comma-separated keys for the client API `/v1/*`, always required there (unset = hidden) |
+| `CLIENT_API_KEYS` | No | — | Comma-separated `name:key` entries for the client API `/v1/*` (sent as Bearer), always required there; malformed entries stop startup (unset = hidden) |
 
 ---
 

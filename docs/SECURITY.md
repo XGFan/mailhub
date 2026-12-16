@@ -24,8 +24,10 @@ replacement for network isolation: keys are compared timing-safely server-side,
 the portal behaves exactly as before.
 
 **Client API (`/v1/*`):** the one path meant to be reachable from the internet
-without the ingress login. It serves the same API as `/api/*` (minus the Worker
-signal) and **always** requires a key from `CLIENT_API_KEYS`; while that is unset
+without the ingress login. It serves a fixed allowlist (list, read, download,
+star — see [`API.md`](API.md#client-api-v1)) and **always** requires a Bearer
+key from `CLIENT_API_KEYS` (named `name:key` entries; a malformed entry stops
+startup instead of being ignored); while that is unset
 the whole prefix answers 404, so a missing secret can never leave it open. Its
 Ingress routes only `/v1/`, and to a separate listener (`CLIENT_PORT`) that
 serves nothing but `/v1/*` after URL parsing; on the main port a raw

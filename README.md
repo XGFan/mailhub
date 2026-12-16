@@ -30,7 +30,7 @@ Cloudflare Email Routing ──► Worker email() handler        [FREE, no parsi
      │            /api/block-rules (拒收 by address/domain, dropped at ingest),
      │            /api/openapi.json (OpenAPI 3.1, generated from the routes)
      │            [optional API-key gate on /api/* via API_KEYS]
-     ├─ /v1/*: the same API for external clients, always keyed (CLIENT_API_KEYS)
+     ├─ /v1/*: allowlisted API for external clients, always keyed (CLIENT_API_KEYS)
      └─ React + Tailwind + shadcn/ui  (responsive two-pane client, collapsible
         sidebar, star/delete actions) 
         ← existing k8s Postgres (least-privilege role, schema "mailhub")

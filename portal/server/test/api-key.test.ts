@@ -6,6 +6,7 @@
  * cases (the exact success code varies with the ingest debounce/limiter, which
  * is irrelevant here). The point under test is the gate, not the handler.
  */
+import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { app } from '../src/api/index';
 import { createClientApp } from '../src/api/client';
@@ -104,6 +105,17 @@ describe('client listener', () => {
   it.each(['unnamed', 'name:', ':token', 'name:a,name:b', 'name:a,'])(
     'rejects malformed client configuration %s', raw => {
       expect(() => parseClientKeys(raw)).toThrow(/CLIENT_API_KEYS/);
+    },
+  );
+
+  // Startup parses CLIENT_API_KEYS at import, so a sample that drifts from the
+  // parser takes the whole portal down for anyone who copies it.
+  it.each(['../../../.env.example', '../../../deploy/k8s/secret.example.yaml'])(
+    'accepts the CLIENT_API_KEYS sample in %s', path => {
+      const text = readFileSync(new URL(path, import.meta.url), 'utf8');
+      const sample = /^\s*#\s*CLIENT_API_KEYS\s*[=:]\s*"?([^"\n]*)"?\s*$/m.exec(text)?.[1];
+      expect(sample).toBeTruthy();
+      expect(parseClientKeys(sample!).size).toBeGreaterThan(0);
     },
   );
 
