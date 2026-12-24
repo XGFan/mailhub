@@ -56,7 +56,8 @@ test('同行输入、分段控件与按钮等高（桌面 30px）', async ({ pag
   await expectSameHeight(
     [
       dialog.getByRole('radiogroup', { name: 'Rule type' }),
-      dialog.getByRole('textbox', { name: 'Address or domain to block' }),
+      dialog.getByRole('radiogroup', { name: 'Rule action' }),
+      dialog.getByRole('textbox', { name: 'Address or domain' }),
       dialog.getByRole('button', { name: 'Add', exact: true }),
     ],
     DESKTOP_HEIGHT,
@@ -95,7 +96,8 @@ test('触屏兜底（data-pointer="coarse"）同行控件等高放大到 44px', 
   await expectSameHeight(
     [
       dialog.getByRole('radiogroup', { name: 'Rule type' }),
-      dialog.getByRole('textbox', { name: 'Address or domain to block' }),
+      dialog.getByRole('radiogroup', { name: 'Rule action' }),
+      dialog.getByRole('textbox', { name: 'Address or domain' }),
       dialog.getByRole('button', { name: 'Add', exact: true }),
     ],
     COARSE_HEIGHT,

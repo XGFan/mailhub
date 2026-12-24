@@ -7,8 +7,10 @@ import type {
   MailDetail,
   MailSort,
   PortalSettings,
+  RuleAction,
   SearchField,
   SearchResponse,
+  SpamResponse,
 } from '@mailhub/shared';
 
 /** Base path for the portal API. In dev, Vite proxies `/api` → the backend. */
@@ -110,6 +112,14 @@ export const api = {
     });
   },
 
+  /** Move a mail to spam or out of it. */
+  setSpam(id: string, spam: boolean): Promise<SpamResponse> {
+    return request<SpamResponse>(`/mails/${encodeURIComponent(id)}/spam`, {
+      method: 'PUT',
+      body: JSON.stringify({ spam }),
+    });
+  },
+
   /** Permanently delete a mail (row + attachment files + raw .eml). */
   deleteMail(id: string): Promise<void> {
     return request<void>(`/mails/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -130,20 +140,23 @@ export const api = {
     });
   },
 
-  /** List block (拒收) rules, newest first. */
+  /** List block (拒收) and allow rules, newest first. */
   getBlockRules(signal?: AbortSignal): Promise<BlockRulesResponse> {
     return request<BlockRulesResponse>('/block-rules', { signal });
   },
 
-  /** Create a block rule. 409 (duplicate) / 400 (invalid) surface via ApiError. */
-  createBlockRule(ruleType: BlockRuleType, value: string): Promise<BlockRule> {
+  /**
+   * Create a rule, or switch an existing one to `action`. 409 (duplicate) / 400
+   * (invalid) surface via ApiError.
+   */
+  createBlockRule(ruleType: BlockRuleType, value: string, action: RuleAction): Promise<BlockRule> {
     return request<BlockRule>('/block-rules', {
       method: 'POST',
-      body: JSON.stringify({ ruleType, value }),
+      body: JSON.stringify({ ruleType, value, action }),
     });
   },
 
-  /** Delete a block rule by id (204; 404 if already gone). */
+  /** Delete a rule by id (204; 404 if already gone). */
   deleteBlockRule(id: string): Promise<void> {
     return request<void>(`/block-rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },

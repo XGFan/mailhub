@@ -27,7 +27,7 @@ Cloudflare Email Routing ──► Worker email() handler        [FREE, no parsi
      ├─ REST API: /api/mails (search), /api/mails/:id, /api/mails/:id/raw,
      │            /api/mails/:id/favorite (star), DELETE /api/mails/:id,
      │            /api/attachments/:id, /api/settings, /api/ingest/run,
-     │            /api/block-rules (拒收 by address/domain, dropped at ingest),
+     │            /api/mails/:id/spam, /api/block-rules (拒收 to spam / allow),
      │            /api/openapi.json (OpenAPI 3.1, generated from the routes)
      │            [optional API-key gate on /api/* via API_KEYS]
      ├─ /v1/*: allowlisted API for external clients, always keyed (CLIENT_API_KEYS)

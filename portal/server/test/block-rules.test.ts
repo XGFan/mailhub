@@ -1,23 +1,27 @@
 /**
- * Block (拒收) rule semantics — the pure matcher + value validators shared by
- * the ingest short-circuit (ingestor.ts) and the block-rules route (api). These
- * are DB-free: they exercise `isBlocked` / `isValidBlockValue` / `normalizeBlockValue`
+ * Block (拒收) / allow rule semantics — the pure matcher + value validators shared
+ * by the ingestor (ingestor.ts) and the block-rules route (api). These are
+ * DB-free: they exercise `matchRules` / `isValidBlockValue` / `normalizeBlockValue`
  * directly. The load-bearing edge cases are subdomain scope (foo.com must NOT
- * match evilfoo.com) and malformed addresses (no `@` must never throw or match a
- * domain rule).
+ * match evilfoo.com), malformed addresses (no `@` must never throw or match a
+ * domain rule), rule precedence, and forged senders not benefiting from allow rules.
  */
 import { describe, expect, it } from 'vitest';
 import {
-  type BlockRuleMatch,
-  isBlocked,
   isValidBlockValue,
+  type MailRule,
+  matchRules,
   normalizeBlockValue,
 } from '../src/ingest-helpers';
 
-const addr = (value: string): BlockRuleMatch => ({ ruleType: 'address', value });
-const domain = (value: string): BlockRuleMatch => ({ ruleType: 'domain', value });
+const addr = (value: string, action = 'block'): MailRule => ({ ruleType: 'address', action, value });
+const domain = (value: string, action = 'block'): MailRule => ({ ruleType: 'domain', action, value });
+const recipient = (value: string): MailRule => ({ ruleType: 'recipient', action: 'block', value });
 
-describe('isBlocked — address rules', () => {
+const isBlocked = (fromAddr: string | null, rules: MailRule[]) =>
+  matchRules({ fromAddr, toAddr: 'me@mine.com', verifiedDomain: null }, rules) === 'block';
+
+describe('block rules — address rules', () => {
   it('matches the full address exactly', () => {
     expect(isBlocked('spam@foo.com', [addr('spam@foo.com')])).toBe(true);
   });
@@ -37,7 +41,7 @@ describe('isBlocked — address rules', () => {
   });
 });
 
-describe('isBlocked — domain rules', () => {
+describe('block rules — domain rules', () => {
   it('matches the exact domain', () => {
     expect(isBlocked('a@foo.com', [domain('foo.com')])).toBe(true);
   });
@@ -60,14 +64,13 @@ describe('isBlocked — domain rules', () => {
   });
 });
 
-describe('isBlocked — edge cases', () => {
+describe('block rules — edge cases', () => {
   it('returns false for empty rules', () => {
     expect(isBlocked('a@foo.com', [])).toBe(false);
   });
 
-  it('returns false for null / undefined / empty addr', () => {
+  it('returns false for null / empty addr', () => {
     expect(isBlocked(null, [domain('foo.com')])).toBe(false);
-    expect(isBlocked(undefined, [domain('foo.com')])).toBe(false);
     expect(isBlocked('', [domain('foo.com')])).toBe(false);
     expect(isBlocked('   ', [domain('foo.com')])).toBe(false);
   });
@@ -85,6 +88,52 @@ describe('isBlocked — edge cases', () => {
   it('checks all rules in the list', () => {
     const rules = [addr('x@a.com'), domain('foo.com'), addr('y@b.com')];
     expect(isBlocked('a@foo.com', rules)).toBe(true);
+  });
+});
+
+describe('recipient rules', () => {
+  const to = (toAddr: string | null) => ({ fromAddr: 'a@foo.com', toAddr, verifiedDomain: 'foo.com' });
+
+  it('match the envelope recipient exactly, ignoring case', () => {
+    expect(matchRules(to('Leaked@Mine.com'), [recipient('leaked@mine.com')])).toBe('block');
+    expect(matchRules(to('other@mine.com'), [recipient('leaked@mine.com')])).toBeNull();
+    expect(matchRules(to(null), [recipient('leaked@mine.com')])).toBeNull();
+  });
+
+  it('do not match the sender, nor do sender rules match the recipient', () => {
+    expect(matchRules(to('x@mine.com'), [recipient('a@foo.com')])).toBeNull();
+    expect(matchRules(to('x@mine.com'), [addr('x@mine.com')])).toBeNull();
+  });
+});
+
+describe('allow rules and precedence', () => {
+  const mail = (verifiedDomain: string | null) => ({
+    fromAddr: 'a@news.foo.com',
+    toAddr: 'leaked@mine.com',
+    verifiedDomain,
+  });
+
+  it('a more specific allow beats a block, whatever the rule order', () => {
+    const rules = [domain('foo.com'), addr('a@news.foo.com', 'allow'), recipient('leaked@mine.com')];
+    expect(matchRules(mail('news.foo.com'), rules)).toBe('allow');
+    expect(matchRules(mail('news.foo.com'), [...rules].reverse())).toBe('allow');
+  });
+
+  it('a more specific block beats an allow', () => {
+    expect(
+      matchRules(mail('news.foo.com'), [domain('foo.com', 'allow'), addr('a@news.foo.com')]),
+    ).toBe('block');
+    expect(
+      matchRules(mail('news.foo.com'), [domain('foo.com', 'allow'), domain('news.foo.com')]),
+    ).toBe('block');
+  });
+
+  it('an allow does not count unless DMARC verified the displayed From domain', () => {
+    const rules = [addr('a@news.foo.com', 'allow'), domain('foo.com')];
+    expect(matchRules(mail(null), rules)).toBe('block');
+    // Duplicate From headers: Cloudflare checked another domain than we display.
+    expect(matchRules(mail('evil.com'), rules)).toBe('block');
+    expect(matchRules(mail(null), [addr('a@news.foo.com', 'allow')])).toBeNull();
   });
 });
 
@@ -116,6 +165,13 @@ describe('isValidBlockValue — address', () => {
 
   it('rejects internal whitespace', () => {
     expect(isValidBlockValue('address', 'sp am@foo.com')).toBe(false);
+  });
+});
+
+describe('isValidBlockValue — recipient', () => {
+  it('takes a full address, not a domain', () => {
+    expect(isValidBlockValue('recipient', 'shop@mine.com')).toBe(true);
+    expect(isValidBlockValue('recipient', 'mine.com')).toBe(false);
   });
 });
 

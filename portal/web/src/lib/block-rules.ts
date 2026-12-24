@@ -1,7 +1,7 @@
 import type { BlockRuleType } from '@mailhub/shared';
 
 /**
- * Client-side helpers for block (拒收) rules. These mirror the server's
+ * Client-side helpers for block (拒收) and allow rules. These mirror the server's
  * validation/normalization so the settings form can reject obviously-bad input
  * before a round-trip; the server stays authoritative (a 400 still surfaces).
  * Kept dependency-free so it is trivially unit-testable.
@@ -21,9 +21,9 @@ const DOMAIN_CHARS = /^[a-z0-9.-]+$/;
  */
 export function validateBlockValue(ruleType: BlockRuleType, raw: string): string | null {
   const value = normalizeBlockValue(raw);
-  if (!value) return 'Enter a value to block';
+  if (!value) return 'Enter a value';
 
-  if (ruleType === 'address') {
+  if (ruleType !== 'domain') {
     const at = value.indexOf('@');
     // Exactly one '@', with a non-empty local part and domain part.
     if (at <= 0 || at !== value.lastIndexOf('@') || at === value.length - 1) {

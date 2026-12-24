@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
-import type { MailDetail, MailListItem, FavoriteResponse } from '@mailhub/shared';
+import type { MailDetail, MailListItem, FavoriteResponse, SpamResponse } from '@mailhub/shared';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/client';
 import { attachments, mails } from '../db/schema';
@@ -158,4 +158,13 @@ export async function setMailFavorite(id: string, favorite: boolean): Promise<Fa
 
   const body: FavoriteResponse = { id: updated[0].id, isFavorite: updated[0].isFavorite };
   return body;
+}
+
+export async function setMailSpam(id: string, spam: boolean): Promise<SpamResponse | null> {
+  const updated = await db
+    .update(mails)
+    .set({ isSpam: spam })
+    .where(eq(mails.id, id))
+    .returning({ id: mails.id, isSpam: mails.isSpam });
+  return updated[0] ?? null;
 }

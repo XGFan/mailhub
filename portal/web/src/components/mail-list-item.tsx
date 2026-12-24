@@ -1,4 +1,13 @@
-import { Ban, Download, MoreVertical, Paperclip, ShieldAlert, Star, Trash2 } from 'lucide-react';
+import {
+  Ban,
+  Download,
+  MoreVertical,
+  Paperclip,
+  ShieldAlert,
+  ShieldCheck,
+  Star,
+  Trash2,
+} from 'lucide-react';
 import type { MailListItem } from '@mailhub/shared';
 import { Highlight } from '@/components/highlight';
 import { Badge } from '@/components/ui/badge';
@@ -10,7 +19,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { api } from '@/lib/api';
-import { blockAndToast } from '@/lib/block-actions';
+import { addRuleAndToast, setSpamAndToast } from '@/lib/block-actions';
 import { colorFromString, formatListDate, initials } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -29,8 +38,8 @@ interface Props {
   onToggleFavorite: (id: string, next: boolean) => void;
   /** Ask the list to confirm+delete this single mail (via the shared dialog). */
   onRequestDelete: (item: MailListItem) => void;
-  /** Called after Block sender removed this mail, so the app can resync. */
-  onBlockDeleted: (id: string) => void;
+  /** Called after this mail moved to or out of spam, so the app can resync. */
+  onSpamChanged: (id: string, isSpam: boolean) => void;
 }
 
 /**
@@ -51,18 +60,20 @@ export function MailListRow({
   onToggleSelect,
   onToggleFavorite,
   onRequestDelete,
-  onBlockDeleted,
+  onSpamChanged,
 }: Props) {
   const display = item.fromName?.trim() || item.fromAddr;
   const when = item.date ?? item.receivedAt;
 
-  // Blocking the sender also deletes this message (starred mail excepted).
+  // Blocking the sender also moves this message to spam (starred mail excepted).
   async function handleBlock() {
-    const { deleted } = await blockAndToast('address', item.fromAddr, {
-      id: item.id,
-      isFavorite: item.isFavorite,
-    });
-    if (deleted) onBlockDeleted(item.id);
+    const isSpam = await addRuleAndToast('block', 'address', item.fromAddr, item);
+    if (isSpam !== null) onSpamChanged(item.id, isSpam);
+  }
+
+  async function handleToggleSpam() {
+    const next = !item.isSpam;
+    if (await setSpamAndToast(item.id, next)) onSpamChanged(item.id, next);
   }
 
   return (
@@ -172,6 +183,10 @@ export function MailListRow({
               <a href={api.rawUrl(item.id)} download>
                 <Download className="size-4" /> Download .eml
               </a>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void handleToggleSpam()}>
+              {item.isSpam ? <ShieldCheck className="size-4" /> : <ShieldAlert className="size-4" />}
+              {item.isSpam ? 'Not spam' : 'Mark as spam'}
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={!item.fromAddr}

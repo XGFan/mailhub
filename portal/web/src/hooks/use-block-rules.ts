@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import type { BlockRule, BlockRuleType } from '@mailhub/shared';
+import type { BlockRule, BlockRuleType, RuleAction } from '@mailhub/shared';
 import { ApiError, api } from '@/lib/api';
 
 export interface BlockRulesState {
@@ -9,8 +9,8 @@ export interface BlockRulesState {
   error: string | null;
   /** (Re)load the rule list. Called when the settings dialog opens. */
   refresh: () => Promise<void>;
-  /** Create a rule; throws ApiError (409 duplicate / 400 invalid) to the caller. */
-  add: (ruleType: BlockRuleType, value: string) => Promise<BlockRule>;
+  /** Create or switch a rule; throws ApiError (409 duplicate / 400 invalid) to the caller. */
+  add: (ruleType: BlockRuleType, value: string, action: RuleAction) => Promise<BlockRule>;
   /** Delete a rule by id; throws ApiError to the caller. */
   remove: (id: string) => Promise<void>;
 }
@@ -39,9 +39,10 @@ export function useBlockRules(): BlockRulesState {
     }
   }, []);
 
-  const add = useCallback(async (ruleType: BlockRuleType, value: string) => {
-    const rule = await api.createBlockRule(ruleType, value);
-    setRules((prev) => [rule, ...prev]);
+  const add = useCallback(async (ruleType: BlockRuleType, value: string, action: RuleAction) => {
+    const rule = await api.createBlockRule(ruleType, value, action);
+    // Switching a rule's action keeps its id, so drop the old entry first.
+    setRules((prev) => [rule, ...prev.filter((r) => r.id !== rule.id)]);
     return rule;
   }, []);
 

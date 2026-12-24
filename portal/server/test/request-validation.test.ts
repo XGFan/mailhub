@@ -21,9 +21,12 @@ describe('JSON body validation', () => {
 
   it.each([
     ['PUT', `/api/mails/${MAIL_ID}/favorite`, { favorite: 'yes' }],
+    ['PUT', `/api/mails/${MAIL_ID}/spam`, { spam: 'yes' }],
     ['PUT', '/api/settings', { showRemoteImages: 1 }],
     ['POST', '/api/block-rules', { ruleType: 'regex', value: 'a@b.com' }],
     ['POST', '/api/block-rules', { ruleType: 'address' }],
+    ['POST', '/api/block-rules', { ruleType: 'address', action: 'drop', value: 'a@b.com' }],
+    ['POST', '/api/block-rules', { ruleType: 'recipient', action: 'allow', value: 'a@b.com' }],
   ])('%s %s rejects a wrongly typed body with invalid_body', async (method, path, body) => {
     const res = await send(method, path, JSON.stringify(body));
     expect(res.status).toBe(400);
@@ -42,6 +45,7 @@ describe('malformed ids', () => {
     ['GET', '/api/mails/not-a-uuid'],
     ['GET', '/api/mails/not-a-uuid/raw'],
     ['PUT', '/api/mails/not-a-uuid/favorite'],
+    ['PUT', '/api/mails/not-a-uuid/spam'],
     ['DELETE', '/api/mails/not-a-uuid'],
     ['GET', '/api/attachments/not-a-uuid'],
     ['DELETE', '/api/block-rules/not-a-uuid'],

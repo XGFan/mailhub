@@ -29,6 +29,13 @@ export async function setFilter(page: Page, name: 'All mail' | 'Starred'): Promi
   await page.keyboard.press('Escape');
 }
 
+/** Toggle "Show spam" via the toolbar Filter menu. */
+export async function toggleShowSpam(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Show spam' }).click();
+  await page.keyboard.press('Escape');
+}
+
 /** Type a query into the visible search box (debounced 300ms in the app). */
 export async function typeQuery(page: Page, q: string): Promise<void> {
   const box = searchBox(page);

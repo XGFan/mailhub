@@ -113,7 +113,7 @@ function overview(): string {
   return [
     'Personal email archive. Inbound mail for the catch-all domains is parsed into',
     'Postgres; this API searches and reads it, stars or deletes messages, manages',
-    'block (拒收) rules and triggers ingest.',
+    'spam state and block (拒收) / allow rules, and triggers ingest.',
     '',
     '## Authentication',
     ...auth,
@@ -163,7 +163,7 @@ export function openApiOptions(): Partial<GenerateSpecOptions> {
         : [{}, { ApiKeyHeader: [] }, { BearerAuth: [] }],
       tags: [
         { name: 'Mail', description: 'Search, read, star and delete archived mail.' },
-        { name: 'Block rules', description: 'Senders whose mail is dropped at ingest (拒收).' },
+        { name: 'Block rules', description: 'Senders and recipients whose mail goes to spam (拒收), and allowed senders.' },
         { name: 'Ingest', description: 'Pull pending mail from the R2 buffer now.' },
         { name: 'Other', description: 'Probes, settings and this document.' },
       ],

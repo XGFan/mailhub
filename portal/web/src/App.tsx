@@ -30,6 +30,7 @@ export default function App() {
   // Lives in the URL hash so a reload reopens the same mail.
   const [selectedId, setSelectedId] = useSelectedMail();
   const [activeIndex, setActiveIndex] = useState(0);
+  const [detailVersion, setDetailVersion] = useState(0);
   const [isFetching, setIsFetching] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -155,6 +156,7 @@ export default function App() {
     try {
       await api.setFavorite(id, next);
       refetch();
+      syncDetail([id]);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Failed to update star');
     }
@@ -167,6 +169,7 @@ export default function App() {
     if (failed > 0) toast.error(`Failed to update ${failed} of ${ids.length} message(s)`);
     setSelectedIds(new Set());
     refetch();
+    syncDetail(ids);
   }
 
   // Delete one or many mails (already confirmed by the list's dialog).
@@ -182,10 +185,21 @@ export default function App() {
     refetch();
   }
 
-  // A single mail vanished server-side — the reading pane's own confirm dialog,
-  // or a Block action that deleted the mail it was launched from.
-  function handleDeleted(id: string) {
-    if (selectedId === id) setSelectedId(null);
+  // Requests may finish after the user opened another mail or toggled "Show spam",
+  // so their handlers read the current values instead of the captured ones.
+  const latest = useRef({ selectedId, includeSpam });
+  latest.current = { selectedId, includeSpam };
+
+  /** Refetch the open mail if it is one of `ids`, which changed from the list. */
+  function syncDetail(ids: string[]) {
+    const open = latest.current.selectedId;
+    if (open && ids.includes(open)) setDetailVersion((v) => v + 1);
+  }
+
+  // A single mail left the list — deleted from the reading pane's own confirm
+  // dialog, or moved to spam while spam is hidden.
+  function handleRemoved(id: string) {
+    if (latest.current.selectedId === id) setSelectedId(null);
     setSelectedIds((prev) => {
       if (!prev.has(id)) return prev;
       const next = new Set(prev);
@@ -193,6 +207,16 @@ export default function App() {
       return next;
     });
     refetch();
+  }
+
+  // A mail moved to or out of spam from a row menu or the reading pane.
+  function handleSpamChanged(id: string, isSpam: boolean) {
+    if (isSpam && !latest.current.includeSpam) {
+      handleRemoved(id);
+      return;
+    }
+    refetch();
+    syncDetail([id]);
   }
 
   // On mobile the two panes swap; which one shows follows the open mail, so
@@ -278,7 +302,7 @@ export default function App() {
             onPageChange={setPage}
             onToggleFavorite={handleToggleFavorite}
             onDeleteMany={handleDeleteMany}
-            onBlockDeleted={handleDeleted}
+            onSpamChanged={handleSpamChanged}
           />
         </section>
 
@@ -313,11 +337,13 @@ export default function App() {
           <div className="min-h-0 min-w-0 flex-1">
             <MailDetailPane
               id={selectedId}
+              version={detailVersion}
               showRemoteImages={settings.showRemoteImages}
               isMobile={isMobile}
               onBack={() => setSelectedId(null)}
               onFavoriteChanged={refetch}
-              onDeleted={handleDeleted}
+              onDeleted={handleRemoved}
+              onSpamChanged={handleSpamChanged}
             />
           </div>
         </section>

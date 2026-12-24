@@ -112,20 +112,39 @@ compared timing-safe against the `SIGNAL_KEY` env var. This gate is
 versa. With `SIGNAL_KEY` unset the endpoint answers 404. There is no IP rate
 limit: the caller is authenticated and the work is debounced.
 
-## Block rules (拒收)
+## Spam and rules (拒收)
 
-Block rules drop matching inbound mail **at ingest time**: the raw object is
-deleted from R2 without being parsed into the archive (no DB row, no files).
-Rules are **not retroactive** — mail already archived stays until deleted or
-purged. The one exception is a UI convenience, not an API behavior: when the web
-UI blocks a sender/domain *from a message* (row menu or reading pane), it follows
-the rule creation with a `DELETE /api/mails/:id` for that single message, so the
-mail you blocked disappears. Starred mail is skipped (it is retention-exempt);
-every other archived message from that sender is left alone.
+Whether a mail is spam (`isSpam`) is decided **at ingest time**: a matching rule
+decides, otherwise [sender authentication](SECURITY.md#email-authentication-spfdkimdmarc)
+does. Spam is archived like any other mail, left out of lists unless
+`includeSpam` is set, and purged by the normal retention.
+`PUT /api/mails/:id/spam` with `{"spam":true|false}` overrides the verdict of one
+mail.
 
-Matching is against the header `From:` address (falling back to the
-SMTP envelope sender when the header is absent), case-insensitively:
+Rules match case-insensitively:
 
-- `address` rule — exact full-address match (`alice@example.com`)
-- `domain` rule — the domain and all of its subdomains (`example.com` matches
+- `address` — the exact sender address (`alice@example.com`)
+- `domain` — the sender domain and all of its subdomains (`example.com` matches
   `a@example.com` and `a@news.example.com`, but **not** `a@evilexample.com`)
+- `recipient` — the exact address the mail was sent to (envelope recipient), for
+  shutting off a leaked catch-all address. Block only.
+
+The sender is the header `From:` address (the SMTP envelope sender when the header
+is absent). Each rule has an `action`: `block` (default) archives the mail as spam,
+`allow` exempts a sender from less specific block rules. The most specific matching
+rule wins: `address`, then the longest `domain`, then `recipient`.
+
+An `allow` rule counts only when the mail passed DMARC for the displayed From
+domain; otherwise it is ignored, so a forged sender cannot use it.
+
+A `ruleType` + `value` pair is either blocked or allowed: posting it with the other
+action switches the existing rule, posting it unchanged answers 409
+`duplicate_rule`.
+
+Rules are **not retroactive**. The one exception is a UI convenience, not an API
+behavior: adding a rule *from a message* in the web UI also moves that single
+message to or out of spam. Starred mail is never moved to spam this way.
+
+**Rolling back** to a version without `action` (before migration
+`0003_rule_action`): delete all `allow` rules first. The old code ignores the
+column, treats them as block rules and permanently deletes matching mail.

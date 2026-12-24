@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCidMap,
   buildSnippet,
-  isSpamFromAuthResults,
+  isSpamFromAuth,
   receivedAtFromKey,
+  trustedAuthResults,
+  verifiedFromDomain,
 } from '../src/ingest-helpers';
 import type { ParsedAttachment } from '../src/parser';
 
@@ -19,19 +21,78 @@ describe('receivedAtFromKey', () => {
   });
 });
 
-describe('isSpamFromAuthResults', () => {
-  it('is false when the header is absent', () => {
-    expect(isSpamFromAuthResults(null)).toBe(false);
+/** Header shapes as Cloudflare writes them (addresses replaced). */
+const CF = 'mx.cloudflare.net; ';
+const SPF_PASS =
+  'spf=none (mx.cloudflare.net: no SPF records found for postmaster@out.esp.com) smtp.helo=out.esp.com; ' +
+  'spf=pass (mx.cloudflare.net: domain of b@send.a.com designates 192.0.2.1 as permitted sender) smtp.mailfrom=b@send.a.com; ' +
+  'arc=none smtp.remote-ip=192.0.2.1';
+const PASSING = `${CF}dkim=pass header.d=a.com header.s=x header.b=q1/+= dkim=pass header.d=esp.com header.s=y header.b=zz dmarc=pass header.from=a.com policy.dmarc=quarantine; ${SPF_PASS}`;
+const FORGED = `${CF}dmarc=fail (policy not aligned) header.from=gmail.com policy.dmarc=none; spf=none (mx.cloudflare.net: no SPF records found for x@[192.0.2.1]) smtp.mailfrom=x@[192.0.2.1]; arc=none`;
+
+const spam = (header: string | null) => isSpamFromAuth(trustedAuthResults(header));
+const verified = (header: string | null) => verifiedFromDomain(trustedAuthResults(header));
+
+describe('sender authentication verdict', () => {
+  it('reads real Cloudflare headers', () => {
+    expect(spam(PASSING)).toBe(false);
+    expect(verified(PASSING)).toBe('a.com');
+    expect(spam(FORGED)).toBe(true);
+    expect(verified(FORGED)).toBeNull();
   });
 
-  it('flags explicit SPF/DKIM/DMARC failures', () => {
-    expect(isSpamFromAuthResults('mx.example; spf=fail smtp.mailfrom=a@b')).toBe(true);
-    expect(isSpamFromAuthResults('mx.example; dkim=fail header.d=b')).toBe(true);
-    expect(isSpamFromAuthResults('mx.example; dmarc=fail')).toBe(true);
+  it('a DMARC pass outweighs single SPF or DKIM failures (forwarded mail)', () => {
+    expect(
+      spam(`${CF}dkim=pass header.d=a.com dkim=fail header.d=list.org dmarc=pass header.from=a.com policy.dmarc=none; spf=softfail smtp.mailfrom=b@a.com`),
+    ).toBe(false);
   });
 
-  it('does not flag passing results', () => {
-    expect(isSpamFromAuthResults('mx.example; spf=pass dkim=pass dmarc=pass')).toBe(false);
+  it('without a DMARC verdict, is spam only when neither SPF nor DKIM passed', () => {
+    expect(spam(`${CF}dmarc=none header.from=a.com; spf=fail smtp.mailfrom=b@a.com`)).toBe(true);
+    expect(spam(`${CF}spf=none smtp.mailfrom=b@a.com`)).toBe(true);
+    expect(spam(`${CF}dkim=pass header.d=a.com; spf=softfail smtp.mailfrom=b@a.com`)).toBe(false);
+    expect(spam(`${CF}dkim=fail header.d=a.com; spf=pass smtp.mailfrom=b@a.com`)).toBe(false);
+  });
+
+  it('does not hide mail when there is no verdict or a temporary error', () => {
+    expect(spam(null)).toBe(false);
+    expect(spam(`${CF}arc=none`)).toBe(false);
+    expect(spam(`${CF}dmarc=temperror header.from=a.com; spf=temperror smtp.mailfrom=b@a.com`)).toBe(false);
+  });
+
+  it('trusts only the top-most header, and only from Cloudflare', () => {
+    expect(spam(`${FORGED}\n${PASSING}`)).toBe(true);
+    expect(verified(`${FORGED}\n${PASSING}`)).toBeNull();
+    expect(spam(`${PASSING}\nmx.other.net; dmarc=fail header.from=a.com`)).toBe(false);
+    expect(spam('mx.other.net; dmarc=fail header.from=a.com')).toBe(false);
+    expect(verified(`mx.other.net; dmarc=pass header.from=a.com\n${PASSING}`)).toBeNull();
+  });
+
+  it('does not mistake an envelope address for a result', () => {
+    const from = (addr: string) => `(domain of ${addr} designates 192.0.2.1) smtp.mailfrom=${addr}`;
+    const ok = `${CF}dkim=pass header.d=a.com dmarc=pass header.from=a.com; spf=pass ${from('dmarc=fail+reports@a.com')}`;
+    expect(spam(ok)).toBe(false);
+    expect(verified(ok)).toBe('a.com');
+    expect(spam(`${CF}spf=none ${from('spf=pass@a.com')}`)).toBe(true);
+  });
+
+  it('sender-controlled text can neither hide a DMARC fail nor fake a verified domain', () => {
+    const FAIL = 'dmarc=fail (policy not aligned) header.from=victim.com policy.dmarc=reject';
+    const spf = (text: string) => `spf=pass (mx.cloudflare.net: domain of ${text} designates 192.0.2.1) smtp.mailfrom=${text}`;
+    const fake = 'dmarc=pass header.from=victim.com';
+    for (const header of [
+      // Envelope sender whose quoted local part closes the comment, or a bare one.
+      `${CF}${FAIL}; ${spf(`"a) ${fake} x"@evil.com`)}`,
+      `${CF}${FAIL}; ${spf(`a) ${fake} x@evil.com`)}`,
+      // DKIM selector opening a quote or comment in front of the real result.
+      `${CF}dkim=pass header.d=evil.com header.s=x" header.b=a ${FAIL}; ${spf(`" ${fake} \\""@evil.com`)}`,
+      `${CF}dkim=pass header.d=evil.com header.s=x( header.b=a ${FAIL}; ${spf('x@evil.com')}`,
+    ]) {
+      expect(spam(header)).toBe(true);
+      expect(verified(header)).toBeNull();
+    }
+    // No real DMARC result at all: the only one is inside the echoed address.
+    expect(verified(`${CF}${spf(`"a) ${fake} x"@evil.com`)}`)).toBeNull();
   });
 });
 

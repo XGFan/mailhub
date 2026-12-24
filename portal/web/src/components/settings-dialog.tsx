@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Settings, Trash2 } from 'lucide-react';
-import type { BlockRuleType } from '@mailhub/shared';
+import type { BlockRuleType, RuleAction } from '@mailhub/shared';
 import { ApiError, getStoredApiKey, setStoredApiKey } from '@/lib/api';
 import { normalizeBlockValue, validateBlockValue } from '@/lib/block-rules';
 import { useBlockRules, type BlockRulesState } from '@/hooks/use-block-rules';
@@ -18,12 +18,18 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 
+const RULE_TYPE_LABELS: Record<BlockRuleType, string> = {
+  address: 'Sender',
+  domain: 'Domain',
+  recipient: 'Recipient',
+};
+
 interface Props {
   showRemoteImages: boolean;
   onShowRemoteImagesChange: (value: boolean) => void;
 }
 
-/** Gear button opening portal settings: remote images, blocked senders, API key. */
+/** Gear button opening portal settings: remote images, mail rules, API key. */
 export function SettingsDialog({ showRemoteImages, onShowRemoteImagesChange }: Props) {
   const [open, setOpen] = useState(false);
   const blockRules = useBlockRules();
@@ -75,10 +81,11 @@ export function SettingsDialog({ showRemoteImages, onShowRemoteImagesChange }: P
   );
 }
 
-/** "Blocked senders" section: list rules + an inline add form. */
+/** "Block and allow rules" section: list rules + an inline add form. */
 function BlockRulesSection({ state }: { state: BlockRulesState }) {
   const { rules, isLoading, error, add, remove } = state;
   const [ruleType, setRuleType] = useState<BlockRuleType>('address');
+  const [action, setAction] = useState<RuleAction>('block');
   const [value, setValue] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -93,7 +100,7 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
     setSubmitting(true);
     setFormError(null);
     try {
-      await add(ruleType, normalizeBlockValue(value));
+      await add(ruleType, normalizeBlockValue(value), action);
       setValue('');
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) setFormError('This rule already exists');
@@ -115,10 +122,10 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
   return (
     <div className="space-y-3 rounded-lg border border-joy-border p-4">
       <div className="space-y-1">
-        <h3 className="text-sm font-semibold text-joy-fg">Blocked senders</h3>
+        <h3 className="text-sm font-semibold text-joy-fg">Block and allow rules</h3>
         <p className="text-xs text-joy-muted">
-          Incoming mail from a blocked address or domain is dropped at ingest. Already-archived mail
-          is not affected.
+          Incoming mail that matches a block rule goes to spam. An allowed sender skips less specific
+          block rules when the mail passes DMARC. Archived mail is not affected.
         </p>
       </div>
 
@@ -130,23 +137,41 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
           aria-label="Rule type"
           className="shrink-0"
         >
-          <ToggleGroupItem value="address">Address</ToggleGroupItem>
+          <ToggleGroupItem value="address">Sender</ToggleGroupItem>
           <ToggleGroupItem value="domain">Domain</ToggleGroupItem>
+          <ToggleGroupItem value="recipient" disabled={action === 'allow'}>
+            Recipient
+          </ToggleGroupItem>
         </ToggleGroup>
-        <Input
-          value={value}
-          onChange={(e) => {
-            setValue(e.target.value);
-            setFormError(null);
-          }}
-          placeholder={ruleType === 'address' ? 'name@example.com' : 'example.com'}
-          aria-label="Address or domain to block"
-          aria-invalid={formError ? true : undefined}
-          className="min-w-40 flex-1"
-        />
-        <Button type="submit" disabled={submitting || !value.trim()}>
-          Add
-        </Button>
+        <ToggleGroup
+          type="single"
+          value={action}
+          onValueChange={(v) => v && setAction(v as RuleAction)}
+          aria-label="Rule action"
+          className="shrink-0"
+        >
+          <ToggleGroupItem value="block">Block</ToggleGroupItem>
+          <ToggleGroupItem value="allow" disabled={ruleType === 'recipient'}>
+            Allow
+          </ToggleGroupItem>
+        </ToggleGroup>
+        {/* Wraps as one unit, so Add never ends up alone on a line. */}
+        <div className="flex min-w-60 flex-1 items-center gap-2">
+          <Input
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setFormError(null);
+            }}
+            placeholder={ruleType === 'domain' ? 'example.com' : 'name@example.com'}
+            aria-label="Address or domain"
+            aria-invalid={formError ? true : undefined}
+            className="flex-1"
+          />
+          <Button type="submit" disabled={submitting || !value.trim()}>
+            Add
+          </Button>
+        </div>
       </form>
       {formError && <p className="text-xs text-joy-err-text">{formError}</p>}
 
@@ -155,7 +180,7 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
       ) : error ? (
         <p className="text-xs text-joy-err-text">{error}</p>
       ) : rules.length === 0 ? (
-        <p className="text-xs text-joy-muted">No blocked senders yet.</p>
+        <p className="text-xs text-joy-muted">No rules yet.</p>
       ) : (
         <ul className="divide-y divide-joy-border">
           {rules.map((rule) => (
@@ -163,8 +188,8 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
               key={rule.id}
               className="flex min-h-(--joy-row) items-center gap-2 py-1 text-sm"
             >
-              <Badge variant="secondary" className="shrink-0 uppercase">
-                {rule.ruleType}
+              <Badge variant={rule.action === 'allow' ? 'ok' : 'secondary'}>
+                {rule.action === 'allow' ? 'Allow' : 'Block'} · {RULE_TYPE_LABELS[rule.ruleType]}
               </Badge>
               <span className="min-w-0 flex-1 truncate text-joy-fg" title={rule.value}>
                 {rule.value}
@@ -173,7 +198,7 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`Remove block rule ${rule.value}`}
+                aria-label={`Remove rule ${rule.value}`}
                 className="shrink-0 text-joy-muted hover:text-joy-err-text"
                 onClick={() => void handleRemove(rule.id)}
               >

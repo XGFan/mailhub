@@ -14,15 +14,17 @@ import { config } from './config';
 import { db } from './db/client';
 import { attachments, blockRules, mails } from './db/schema';
 import {
-  type BlockRuleMatch,
   buildCidMap,
   buildSnippet,
-  isBlocked,
   isInlineAttachment,
-  isSpamFromAuthResults,
+  isSpamFromAuth,
+  type MailRule,
+  matchRules,
   receivedAtFromKey,
   resolveAttachmentPath,
   resolveRawPath,
+  trustedAuthResults,
+  verifiedFromDomain,
 } from './ingest-helpers';
 import { parseInIsolation } from './parse-isolation';
 import { copyToDead, deleteObject, getObject, listInbox, type InboxObject } from './r2';
@@ -80,10 +82,14 @@ export async function runIngestPass(): Promise<IngestPassResult> {
   let processed = 0;
   let listed = 0;
   try {
-    // Load the block rules once per pass (not per object) — the set is small and
+    // Load the rules once per pass (not per object) — the set is small and
     // changes rarely, so a single SELECT amortizes across the whole backlog.
-    const rules: BlockRuleMatch[] = await db
-      .select({ ruleType: blockRules.ruleType, value: blockRules.value })
+    const rules: MailRule[] = await db
+      .select({
+        ruleType: blockRules.ruleType,
+        action: blockRules.action,
+        value: blockRules.value,
+      })
       .from(blockRules);
     const objects = await listInbox();
     listed = objects.length;
@@ -112,7 +118,7 @@ export async function runIngestPass(): Promise<IngestPassResult> {
 /** Process one inbox object. Returns true if a new mail row was inserted. */
 async function processObject(
   obj: InboxObject,
-  rules: readonly BlockRuleMatch[],
+  rules: readonly MailRule[],
 ): Promise<boolean> {
   // 1. Idempotency: if this r2_key is already stored, just clean up the object.
   const existing = await db
@@ -151,18 +157,15 @@ async function processObject(
   const fromAddr = parsed.fromAddr ?? metadata.from ?? null;
   const envelopeFrom = metadata.from ?? null;
 
-  // 5a. Block (拒收) short-circuit: if the sender matches a rule, drop the mail
-  //     entirely — no DB row, no attachment/raw files, and NOT moved to dead/
-  //     (a blocked sender is not a poison message). The R2 object is deleted so
-  //     it isn't reprocessed. Matches on the same address we display (fromAddr).
-  if (isBlocked(fromAddr, rules)) {
-    console.log(`[ingest] blocked ${obj.key} from ${fromAddr}`);
-    await deleteObject(obj.key);
-    return false;
-  }
+  // 5a. Spam verdict: a matching rule decides, otherwise sender authentication.
+  //     Blocked (拒收) mail is archived as spam, not dropped, so a wrong rule can
+  //     be noticed and undone until retention purges it.
+  const auth = trustedAuthResults(parsed.authResultsHeader);
+  const rule = matchRules({ fromAddr, toAddr, verifiedDomain: verifiedFromDomain(auth) }, rules);
+  if (rule === 'block') console.log(`[ingest] blocked to spam ${obj.key} from ${fromAddr}`);
+  const isSpam = rule ? rule === 'block' : isSpamFromAuth(auth);
 
   const receivedAt = receivedAtFromKey(obj.key);
-  const isSpam = isSpamFromAuthResults(parsed.authResultsHeader);
   const snippet = buildSnippet(parsed.textBody, parsed.htmlRaw);
   const hasAttachments = parsed.attachments.some((a) => !isInlineAttachment(a));
   const cidMap = buildCidMap(parsed.attachments);

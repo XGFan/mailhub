@@ -5,14 +5,16 @@ import {
   Download,
   ImageIcon,
   ImageOff,
+  MailX,
   ShieldAlert,
+  ShieldCheck,
   Star,
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { BlockRuleType } from '@mailhub/shared';
+import type { BlockRuleType, RuleAction } from '@mailhub/shared';
 import { ApiError, api } from '@/lib/api';
-import { blockAndToast } from '@/lib/block-actions';
+import { addRuleAndToast, setSpamAndToast } from '@/lib/block-actions';
 import { domainOf } from '@/lib/block-rules';
 import { useMailDetail } from '@/hooks/use-mail-detail';
 import { Badge } from '@/components/ui/badge';
@@ -29,6 +31,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -40,6 +43,8 @@ import { colorFromString, formatFullDate, initials } from '@/lib/format';
 
 interface Props {
   id: string | null;
+  /** Bumped by the app when the open mail changed elsewhere; refetches it. */
+  version: number;
   /** Global "show remote images" setting; per-mail override is additive. */
   showRemoteImages: boolean;
   isMobile: boolean;
@@ -48,17 +53,21 @@ interface Props {
   onFavoriteChanged: () => void;
   /** Called after a successful delete so the caller can clear selection + resync. */
   onDeleted: (id: string) => void;
+  /** Called after this mail moved to or out of spam. */
+  onSpamChanged: (id: string, isSpam: boolean) => void;
 }
 
 export function MailDetailPane({
   id,
+  version,
   showRemoteImages,
   isMobile,
   onBack,
   onFavoriteChanged,
   onDeleted,
+  onSpamChanged,
 }: Props) {
-  const { data, isLoading, isError, errorMessage, reload } = useMailDetail(id);
+  const { data, isStale, isLoading, isError, errorMessage, reload } = useMailDetail(id, version);
   const [remoteOverride, setRemoteOverride] = useState(false);
   // Optimistic star state so the toggle feels instant; null ⇒ use server value.
   const [favoriteOverride, setFavoriteOverride] = useState<boolean | null>(null);
@@ -68,9 +77,13 @@ export function MailDetailPane({
   // Reset per-message overrides whenever a new message opens.
   useEffect(() => {
     setRemoteOverride(false);
-    setFavoriteOverride(null);
     setConfirmOpen(false);
   }, [id]);
+
+  // Freshly loaded data carries the current star state, so drop the override then.
+  useEffect(() => {
+    setFavoriteOverride(null);
+  }, [data]);
 
   async function handleToggleFavorite() {
     if (!data) return;
@@ -85,15 +98,21 @@ export function MailDetailPane({
     }
   }
 
-  // Block from the reading pane: the rule is added and this message is deleted
-  // with it (unless starred), so drop the selection once it is gone.
-  async function handleBlock(ruleType: BlockRuleType, value: string) {
+  // Add a rule from the reading pane; this message moves to or out of spam with it.
+  async function handleRule(action: RuleAction, ruleType: BlockRuleType, value: string) {
     if (!data) return;
-    const { deleted } = await blockAndToast(ruleType, value, {
+    const isSpam = await addRuleAndToast(action, ruleType, value, {
       id: data.id,
       isFavorite: favoriteOverride ?? data.isFavorite,
+      isSpam: data.isSpam,
     });
-    if (deleted) onDeleted(data.id);
+    if (isSpam !== null) onSpamChanged(data.id, isSpam);
+  }
+
+  async function handleToggleSpam() {
+    if (!data) return;
+    const next = !data.isSpam;
+    if (await setSpamAndToast(data.id, next)) onSpamChanged(data.id, next);
   }
 
   async function handleDelete() {
@@ -131,7 +150,7 @@ export function MailDetailPane({
 
   const allowRemote = showRemoteImages || remoteOverride;
   const display = data.fromName?.trim() || data.fromAddr;
-  const blockDomain = domainOf(data.fromAddr);
+  const senderDomain = domainOf(data.fromAddr);
   const isFavorite = favoriteOverride ?? data.isFavorite;
   const when = data.date ?? data.receivedAt;
   const hasHtml = Boolean(data.htmlSanitized);
@@ -150,6 +169,8 @@ export function MailDetailPane({
                 variant="ghost"
                 size="icon"
                 onClick={handleToggleFavorite}
+                // A pending refetch would overwrite a newer star.
+                disabled={isStale}
                 aria-label={isFavorite ? 'Unstar' : 'Star'}
                 aria-pressed={isFavorite}
                 title={isFavorite ? 'Remove from Starred' : 'Add to Starred'}
@@ -168,23 +189,53 @@ export function MailDetailPane({
                   <Button
                     variant="ghost"
                     size="icon"
-                    disabled={!data.fromAddr}
-                    aria-label="Block sender"
-                    title="Block sender"
+                    // Its actions depend on the mail's current star and spam state.
+                    disabled={isStale}
+                    aria-label="Spam and rules"
+                    title="Spam and rules"
                     className="text-joy-muted hover:text-joy-err-text"
                   >
                     <Ban className="size-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={() => void handleBlock('address', data.fromAddr)}>
+                <DropdownMenuContent align="end" className="max-w-[calc(100vw-1rem)]">
+                  <DropdownMenuItem onSelect={() => void handleToggleSpam()}>
+                    {data.isSpam ? (
+                      <ShieldCheck className="size-4" />
+                    ) : (
+                      <ShieldAlert className="size-4" />
+                    )}
+                    {data.isSpam ? 'Not spam' : 'Mark as spam'}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    disabled={!data.fromAddr}
+                    onSelect={() => void handleRule('block', 'address', data.fromAddr)}
+                  >
                     <Ban className="size-4" /> Block sender
                   </DropdownMenuItem>
-                  {blockDomain && (
-                    <DropdownMenuItem onSelect={() => void handleBlock('domain', blockDomain)}>
-                      <Ban className="size-4" /> Block domain ({blockDomain})
+                  {senderDomain && (
+                    <DropdownMenuItem
+                      onSelect={() => void handleRule('block', 'domain', senderDomain)}
+                    >
+                      <Ban className="size-4" />
+                      <span className="truncate">Block domain ({senderDomain})</span>
                     </DropdownMenuItem>
                   )}
+                  <DropdownMenuItem
+                    disabled={!data.toAddr}
+                    onSelect={() => void handleRule('block', 'recipient', data.toAddr)}
+                  >
+                    <MailX className="size-4" />
+                    <span className="truncate">Block mail to {data.toAddr}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    disabled={!data.fromAddr}
+                    onSelect={() => void handleRule('allow', 'address', data.fromAddr)}
+                  >
+                    <ShieldCheck className="size-4" /> Allow sender
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
               <Button

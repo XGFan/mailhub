@@ -50,7 +50,7 @@ export const MailListItemSchema = z
       .meta({ description: 'Whether the mail has one or more non-inline attachments.' }),
     isSpam: z.boolean().meta({
       description:
-        'An SPF, DKIM or DMARC check failed. Spam is left out of lists unless includeSpam is set.',
+        'Mail that matched a block rule, failed sender authentication, or was marked as spam by the user. Spam is left out of lists unless includeSpam is set.',
     }),
     isFavorite: z.boolean().meta({
       description: 'Starred by the user; starred mail is exempt from the retention auto-purge.',
@@ -169,6 +169,18 @@ export const FavoriteResponseSchema = z
   .meta({ id: 'FavoriteResponse' });
 export type FavoriteResponse = z.infer<typeof FavoriteResponseSchema>;
 
+/** Request body of PUT /api/mails/:id/spam (Mark as spam / Not spam). */
+export const SpamRequestSchema = z
+  .object({ spam: z.boolean().meta({ description: 'true moves the mail to spam, false out of it.' }) })
+  .meta({ id: 'SpamRequest' });
+export type SpamRequest = z.infer<typeof SpamRequestSchema>;
+
+/** Response from PUT /api/mails/:id/spam. */
+export const SpamResponseSchema = z
+  .object({ id: uuid('The mail.'), isSpam: z.boolean() })
+  .meta({ id: 'SpamResponse' });
+export type SpamResponse = z.infer<typeof SpamResponseSchema>;
+
 /** Client-configurable portal settings. */
 export const PortalSettingsSchema = z
   .object({
@@ -181,19 +193,28 @@ export const PortalSettingsSchema = z
 export type PortalSettings = z.infer<typeof PortalSettingsSchema>;
 
 /**
- * What a block rule matches against: a full email address, or a domain
- * (which also covers all of its subdomains).
+ * What a rule matches against: the sender's full address, the sender's domain
+ * (which also covers all of its subdomains), or the address the mail was sent to.
  */
-export const BlockRuleTypeSchema = z.enum(['address', 'domain']).meta({
-  description: 'address: that exact address. domain: the domain and all of its subdomains.',
+export const BlockRuleTypeSchema = z.enum(['address', 'domain', 'recipient']).meta({
+  description:
+    'address: that exact sender address. domain: the sender domain and all of its subdomains. recipient: the exact address the mail was sent to.',
 });
 export type BlockRuleType = z.infer<typeof BlockRuleTypeSchema>;
 
-/** A single block (拒收) rule. Matching mail is dropped at ingest time. */
+/** What happens to matching mail. */
+export const RuleActionSchema = z.enum(['block', 'allow']).meta({
+  description:
+    'block: the mail is archived as spam. allow: a DMARC-verified sender is exempt from less specific block rules.',
+});
+export type RuleAction = z.infer<typeof RuleActionSchema>;
+
+/** A single block (拒收) or allow rule, applied at ingest time. */
 export const BlockRuleSchema = z
   .object({
     id: uuid('Server-generated UUID.'),
     ruleType: BlockRuleTypeSchema,
+    action: RuleActionSchema,
     value: z.string().meta({
       description: 'Lowercased address ("a@example.com") or bare domain ("example.com").',
     }),
@@ -206,11 +227,15 @@ export type BlockRule = z.infer<typeof BlockRuleSchema>;
 export const CreateBlockRuleRequestSchema = z
   .object({
     ruleType: BlockRuleTypeSchema,
+    action: RuleActionSchema.default('block'),
     value: z.string().meta({
       description:
-        'A full address for address rules, a bare dotted domain for domain rules; trimmed and lowercased by the server.',
+        'A full address for address and recipient rules, a bare dotted domain for domain rules; trimmed and lowercased by the server.',
       examples: ['alice@example.com', 'example.com'],
     }),
+  })
+  .refine((r) => r.ruleType !== 'recipient' || r.action === 'block', {
+    message: 'recipient rules can only block',
   })
   .meta({ id: 'CreateBlockRuleRequest' });
 export type CreateBlockRuleRequest = z.infer<typeof CreateBlockRuleRequestSchema>;

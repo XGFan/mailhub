@@ -1,0 +1,1 @@
+ALTER TABLE "block_rules" ADD COLUMN "action" text DEFAULT 'block' NOT NULL;

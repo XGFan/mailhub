@@ -28,6 +28,11 @@ export interface EmlOptions {
   fromName?: string;
   /** Envelope recipient (set in R2 metadata by the caller too). */
   toAddr: string;
+  /**
+   * Authentication-Results value, as Cloudflare prepends it in production. Omitted
+   * by default: mail without a verdict is not spam.
+   */
+  authResults?: string;
   /** Human subject text; emoji + token are appended and the whole is RFC2047-encoded. */
   subjectText?: string;
   /** Plain-text body. */
@@ -63,6 +68,7 @@ export function makeSampleEml(opts: EmlOptions): BuiltEml {
     fromAddr,
     fromName,
     toAddr,
+    authResults,
     subjectText = 'Hello',
     text = `Plain text body for ${token}. This is the readable snippet.`,
     html = true,
@@ -95,6 +101,7 @@ export function makeSampleEml(opts: EmlOptions): BuiltEml {
   ].join('');
 
   const lines: string[] = [];
+  if (authResults) lines.push(`Authentication-Results: ${authResults}`);
   lines.push(`From: ${fromHeader}`);
   lines.push(`To: ${toAddr}`);
   lines.push(`Subject: ${encodeWord(subjectDecoded)}`);

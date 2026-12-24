@@ -66,7 +66,7 @@ export const mails = pgTable(
     sizeBytes: integer('size_bytes'),
     /** Whether the mail has one or more non-inline attachments. */
     hasAttachments: boolean('has_attachments').notNull().default(false),
-    /** SPF/DKIM/DMARC-derived spam flag (junk filtering, M7). */
+    /** Spam flag: set at ingest (rules, then sender authentication) or by the user. */
     isSpam: boolean('is_spam').notNull().default(false),
     /**
      * User-starred flag. Starred mail is exempt from retention auto-purge, so it
@@ -120,18 +120,22 @@ export const settings = pgTable('settings', {
 });
 
 /**
- * Block (拒收) rules. Mail whose sender matches a rule is dropped at ingest time
- * (dropped, never archived — see ingestor.ts). `value` is stored lowercase; the
- * `(rule_type, value)` unique index makes duplicate rules a 409 rather than a
- * silent second row.
+ * Block (拒收) and allow rules, applied at ingest time: blocked mail is archived
+ * as spam (see matchRules in ingest-helpers.ts). `value` is stored lowercase; the
+ * `(rule_type, value)` unique index means a value is either blocked or allowed.
  */
 export const blockRules = pgTable(
   'block_rules',
   {
     /** Server-generated UUID primary key. */
     id: uuid('id').primaryKey().defaultRandom(),
-    /** `'address'` (full email) or `'domain'` (domain + all its subdomains). */
+    /**
+     * `'address'` (sender), `'domain'` (sender domain + all its subdomains) or
+     * `'recipient'` (envelope recipient; block only).
+     */
     ruleType: text('rule_type').notNull(),
+    /** `'block'` or `'allow'`. */
+    action: text('action').notNull().default('block'),
     /** Lowercased address ("a@example.com") or bare domain ("example.com"). */
     value: text('value').notNull(),
     /** Row creation time (drives the newest-first list order). */

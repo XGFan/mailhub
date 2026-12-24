@@ -189,6 +189,12 @@ See `src/db/schema.ts` for the ORM definition. Key tables:
 - `content_id` (TEXT) — for inline `cid:` parts
 - `is_inline` (BOOLEAN)
 
+**`block_rules`**
+- `id` (UUID, PK)
+- `rule_type` (TEXT) — `address`, `domain` or `recipient`; unique together with `value`
+- `action` (TEXT) — `block` (default) or `allow`
+- `value` (TEXT) — lowercased address or domain
+
 **`settings`**
 - `id` (INTEGER, PK = 1)
 - `show_remote_images` (BOOLEAN)

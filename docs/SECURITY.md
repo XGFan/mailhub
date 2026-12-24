@@ -259,15 +259,26 @@ Get, List, Delete, Put on bucket "mailhub-raw" only
 
 ## Email authentication (SPF/DKIM/DMARC)
 
-The portal extracts the `Authentication-Results` header from each mail (set by Cloudflare's Email Routing) to flag likely spam:
+The portal reads the `Authentication-Results` header that Cloudflare Email Routing prepends to each mail:
 
 ```
-Authentication-Results: example.com; spf=pass; dkim=pass; dmarc=pass
+Authentication-Results: mx.cloudflare.net; dkim=pass header.d=example.com ... dmarc=pass header.from=example.com policy.dmarc=reject; spf=pass (...) smtp.mailfrom=...
 ```
 
-**Spam flagging:** If any check fails, the mail is marked `is_spam = true`. The UI hides spam by default with a toggle.
+**Trust:** Only the top-most header counts, and only when its authserv-id is `mx.cloudflare.net`. Any other one came with the message and may be forged. Cloudflare may echo sender-controlled text in it (DKIM selector, envelope sender), so the whole line is scanned and any `dmarc=fail` wins: such text can add results, never hide one. If Cloudflare ever stopped adding its header, a forged one would become the top-most and be trusted.
 
-**Why:** SPF/DKIM/DMARC are industry-standard checks; a failed check indicates the mail may be spoofed.
+**Spam flagging** (when no [rule](API.md#spam-and-rules-拒收) matches):
+
+| DMARC | SPF / DKIM | Result |
+|-------|------------|--------|
+| `fail` | any | spam |
+| `pass` | any | not spam (forwarding and extra signatures make single failures normal) |
+| no verdict | neither passed | spam |
+| no verdict | one passed, a temporary error, or no results | not spam |
+
+The UI hides spam by default with a toggle.
+
+**Allow rules** exempt a sender from block rules only when the header has exactly one DMARC result, a pass, for the same domain as the displayed `From:`. With duplicate `From:` headers the address we display can differ from the one Cloudflare checked, so the domains are compared. The check fails safe: a DMARC pass that follows a comment or quoted string in the header is not accepted either, and the block rule applies.
 
 **Limitations:** These checks are not foolproof (phishing can still pass all checks if the sender is compromised).
 

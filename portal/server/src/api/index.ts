@@ -23,9 +23,12 @@ import {
   MailDetailSchema,
   type PortalSettings,
   PortalSettingsSchema,
+  type RuleAction,
   SearchResponseSchema,
+  SpamRequestSchema,
+  SpamResponseSchema,
 } from '@mailhub/shared';
-import { count, desc, eq, sql } from 'drizzle-orm';
+import { count, desc, eq, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { describeRoute, openAPIRouteHandler } from 'hono-openapi';
 import { z } from 'zod';
@@ -61,7 +64,7 @@ import {
 
 import { createRateLimiter, securityHeaders } from './middleware';
 import {
-  LIST_COLUMNS, toListItem, getMail, downloadRawMail, downloadAttachment, setMailFavorite,
+  LIST_COLUMNS, toListItem, getMail, downloadRawMail, downloadAttachment, setMailFavorite, setMailSpam,
 } from './mail-store';
 
 export { clientApp } from './client';
@@ -136,7 +139,7 @@ app.use('/api/*', async (c, next) => {
 // ---------------------------------------------------------------------------
 const searchLimiter = createRateLimiter(30, 10);
 const ingestLimiter = createRateLimiter(3, 0.2);
-// Star toggles + deletes are single-user actions; keep a generous bucket.
+// Star / spam toggles + deletes are single-user actions; keep a generous bucket.
 const mutationLimiter = createRateLimiter(30, 10);
 
 function clientKey(c: { req: { header: (n: string) => string | undefined } }): string {
@@ -381,6 +384,45 @@ api.put(
 );
 
 // ---------------------------------------------------------------------------
+// PUT /api/mails/:id/spam — "Mark as spam" / "Not spam". Overrides the verdict
+// made at ingest for this one mail; future mail is governed by the rules.
+// ---------------------------------------------------------------------------
+api.put(
+  '/mails/:id/spam',
+  describeRoute({
+    operationId: 'setMailSpam',
+    parameters: ID_PARAMETER,
+    tags: ['Mail'],
+    summary: 'Move a mail to or out of spam',
+    description: `Changes this mail only; use block rules for future mail. ${RATE_LIMIT_NOTE}`,
+    requestBody: jsonBody(SpamRequestSchema),
+    responses: {
+      200: jsonResponse('The new state.', SpamResponseSchema),
+      ...BAD_BODY,
+      ...UNAUTHORIZED,
+      ...NOT_FOUND,
+      ...RATE_LIMITED,
+    },
+  }),
+  async (c) => {
+    if (!mutationLimiter(clientKey(c))) return c.json({ error: 'rate_limited' }, 429);
+
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return c.json({ error: 'invalid_json' }, 400);
+    }
+    const parsed = SpamRequestSchema.safeParse(payload);
+    if (!parsed.success) return c.json({ error: 'invalid_body' }, 400);
+
+    const body = await setMailSpam(c.req.param('id'), parsed.data.spam);
+    if (!body) return c.json({ error: 'not_found' }, 404);
+    return c.json(body);
+  },
+);
+
+// ---------------------------------------------------------------------------
 // DELETE /api/mails/:id — hard delete: remove the row (attachments cascade via
 // the FK) plus the attachment files and the archived raw .eml from the PVC.
 // ---------------------------------------------------------------------------
@@ -558,25 +600,19 @@ api.put(
 );
 
 // ---------------------------------------------------------------------------
-// Block (拒收) rules — CRUD over the block_rules table. Matching mail is dropped
-// at ingest time (ingestor.ts); adding a rule never retroactively deletes mail.
+// Block (拒收) / allow rules — CRUD over the block_rules table. They are applied
+// at ingest time (ingestor.ts); adding a rule never changes archived mail.
 // ---------------------------------------------------------------------------
-type BlockRuleRow = { id: string; ruleType: string; value: string; createdAt: Date };
+type BlockRuleRow = typeof blockRules.$inferSelect;
 
 function toBlockRule(r: BlockRuleRow): BlockRule {
   return {
     id: r.id,
     ruleType: r.ruleType as BlockRuleType,
+    action: r.action as RuleAction,
     value: r.value,
     createdAt: r.createdAt.toISOString(),
   };
-}
-
-/** Postgres unique-violation (SQLSTATE 23505), possibly wrapped by drizzle. */
-function isUniqueViolation(err: unknown): boolean {
-  if (typeof err !== 'object' || err === null) return false;
-  const e = err as { code?: unknown; cause?: { code?: unknown } };
-  return e.code === '23505' || e.cause?.code === '23505';
 }
 
 api.get(
@@ -584,7 +620,7 @@ api.get(
   describeRoute({
     operationId: 'listBlockRules',
     tags: ['Block rules'],
-    summary: 'List block rules',
+    summary: 'List block and allow rules',
     description: 'Newest first.',
     responses: {
       200: jsonResponse('All rules.', BlockRulesResponseSchema),
@@ -603,13 +639,13 @@ api.post(
   describeRoute({
     operationId: 'createBlockRule',
     tags: ['Block rules'],
-    summary: 'Block a sender address or domain',
-    description: `From then on, mail whose From address matches is dropped at ingest; mail already archived is kept. ${RATE_LIMIT_NOTE}`,
+    summary: 'Block or allow a sender, or block a recipient address',
+    description: `Applies to mail ingested from then on; archived mail is unchanged. Blocked mail is archived as spam. The most specific rule wins: sender address, then the longest sender domain, then recipient. An allow rule counts only for mail whose From domain passed DMARC. If the same ruleType and value exist with the other action, that rule switches to this one. ${RATE_LIMIT_NOTE}`,
     requestBody: jsonBody(CreateBlockRuleRequestSchema),
     responses: {
-      201: jsonResponse('The created rule.', BlockRuleSchema),
+      201: jsonResponse('The created or switched rule.', BlockRuleSchema),
       400: errorResponse(
-        'The body is not JSON (invalid_json), has missing or wrongly typed fields (invalid_body), or value is not a valid address or domain (invalid_body, message "invalid rule value").',
+        'The body is not JSON (invalid_json), has missing or wrongly typed fields or allows a recipient (invalid_body), or value is not a valid address or domain (invalid_body, message "invalid rule value").',
       ),
       ...UNAUTHORIZED,
       409: errorResponse('The same rule already exists (duplicate_rule).'),
@@ -627,23 +663,26 @@ api.post(
     }
     const parsed = CreateBlockRuleRequestSchema.safeParse(payload);
     if (!parsed.success) return c.json({ error: 'invalid_body' }, 400);
-    const { ruleType, value } = parsed.data;
+    const { ruleType, action, value } = parsed.data;
 
     const normalized = normalizeBlockValue(value);
     if (!isValidBlockValue(ruleType, normalized)) {
       return c.json({ error: 'invalid_body', message: 'invalid rule value' }, 400);
     }
 
-    try {
-      const inserted = await db
-        .insert(blockRules)
-        .values({ ruleType, value: normalized })
-        .returning();
-      return c.json(toBlockRule(inserted[0]), 201);
-    } catch (err) {
-      if (isUniqueViolation(err)) return c.json({ error: 'duplicate_rule' }, 409);
-      throw err;
-    }
+    // A conflict with the other action switches that rule; with the same action
+    // setWhere updates nothing and no row comes back.
+    const saved = await db
+      .insert(blockRules)
+      .values({ ruleType, action, value: normalized })
+      .onConflictDoUpdate({
+        target: [blockRules.ruleType, blockRules.value],
+        set: { action, createdAt: sql`now()` },
+        setWhere: ne(blockRules.action, action),
+      })
+      .returning();
+    if (saved.length === 0) return c.json({ error: 'duplicate_rule' }, 409);
+    return c.json(toBlockRule(saved[0]), 201);
   },
 );
 
@@ -653,7 +692,7 @@ api.delete(
     operationId: 'deleteBlockRule',
     parameters: ID_PARAMETER,
     tags: ['Block rules'],
-    summary: 'Remove a block rule',
+    summary: 'Remove a rule',
     description: RATE_LIMIT_NOTE,
     responses: {
       204: { description: 'Removed.' },

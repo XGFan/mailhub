@@ -86,12 +86,18 @@ test('reading pane fits the phone viewport (long subject and sender)', async ({ 
   await expect(page.getByRole('heading', { level: 1 })).toContainText(LONG_SUBJECT);
 
   await expectNoOverflow(page, 'reading pane');
+
+  // Its menu spells out the (long) sender domain and recipient.
+  await page.getByRole('button', { name: 'Spam and rules' }).click();
+  await expect(page.getByRole('menuitem', { name: /^Block mail to/ })).toBeVisible();
+  await expectNoOverflow(page, 'spam and rules menu');
 });
 
 test('settings dialog fits a short phone screen, with a usable block-rule input', async ({ page }) => {
   const rule = {
     id: 'long-rule',
     ruleType: 'address',
+    action: 'block',
     value: 'no-reply-with-a-really-long-local-part@a-very-long-sender-domain.example.com',
     createdAt: new Date().toISOString(),
   };
@@ -107,7 +113,7 @@ test('settings dialog fits a short phone screen, with a usable block-rule input'
   const box = (await page.getByRole('dialog').boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.y + box.height).toBeLessThanOrEqual(560);
-  const input = page.getByRole('textbox', { name: 'Address or domain to block' });
+  const input = page.getByRole('textbox', { name: 'Address or domain' });
   await expect(input).toBeVisible();
   // Wide enough for the whole placeholder ("name@example.com") at 16px.
   await expect.poll(async () => (await input.boundingBox())!.width).toBeGreaterThanOrEqual(160);

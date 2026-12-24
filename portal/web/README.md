@@ -91,6 +91,7 @@ src/
 - Attachment list (download links)
 - Raw `.eml` download
 - Spam badge if `is_spam=true`
+- Spam and rules menu: mark as spam / not spam, block sender, domain or recipient, allow sender
 
 **HTML view (`components/mail-html-view.tsx`)**
 - Renders `htmlSanitized` in `<iframe sandbox srcdoc=...>`

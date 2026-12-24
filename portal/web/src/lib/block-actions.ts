@@ -1,69 +1,86 @@
 import { toast } from 'sonner';
-import type { BlockRuleType } from '@mailhub/shared';
+import type { BlockRuleType, RuleAction } from '@mailhub/shared';
 import { ApiError, api } from '@/lib/api';
 import { normalizeBlockValue } from '@/lib/block-rules';
 
-/** The mail a block action was launched from (row menu / reading pane). */
-export interface BlockSourceMail {
+/** The mail a rule action was launched from (row menu / reading pane). */
+export interface RuleSourceMail {
   id: string;
   isFavorite: boolean;
+  isSpam: boolean;
+}
+
+/** Report a failed request with its own message, or `fallback` for other errors. */
+function toastError(err: unknown, fallback: string): void {
+  toast.error(err instanceof ApiError ? err.message : fallback);
+}
+
+/** Move one mail to or out of spam and toast the outcome. Returns whether it worked. */
+export async function setSpamAndToast(id: string, spam: boolean): Promise<boolean> {
+  try {
+    await api.setSpam(id, spam);
+  } catch (err) {
+    toastError(err, 'Failed to update spam state');
+    return false;
+  }
+  toast.success(spam ? 'Moved to spam.' : 'Moved out of spam.');
+  return true;
 }
 
 /**
- * Create a block rule and toast the outcome. Shared by the mail detail pane and
- * the list-row overflow menu so the success/duplicate copy stays identical.
+ * Create a block or allow rule from a mail and toast the outcome. Shared by the
+ * reading pane and the row menu so the copy stays identical.
  *
- * When the block was launched from a mail (`source`), that one message is also
- * deleted — blocking a sender you are looking at should make it disappear, not
- * just gate future mail. Only that message is touched: the rule stays
- * non-retroactive for the rest of the archive. Starred mail is exempt, matching
- * the retention policy that never auto-removes a starred message.
+ * Rules only affect future mail, so the mail the action was launched from is
+ * moved along with it: to spam when blocking, out of spam when allowing. The
+ * rest of the archive is untouched. Starred mail is never moved to spam.
  *
- * Returns whether the source mail was deleted so the caller can resync its UI.
+ * Returns the mail's new spam state, or null when it did not change.
  */
-export async function blockAndToast(
+export async function addRuleAndToast(
+  action: RuleAction,
   ruleType: BlockRuleType,
   value: string,
-  source?: BlockSourceMail,
-): Promise<{ deleted: boolean }> {
+  source: RuleSourceMail,
+): Promise<boolean | null> {
   const normalized = normalizeBlockValue(value);
+  const blocking = action === 'block';
 
   // A duplicate rule is not a failure here: the rule the user asked for is in
-  // place, so the source mail should still be removed.
+  // place, so the source mail should still be moved.
   let duplicate = false;
   try {
-    await api.createBlockRule(ruleType, normalized);
+    await api.createBlockRule(ruleType, normalized, action);
   } catch (err) {
-    if (err instanceof ApiError && err.status === 409) {
-      duplicate = true;
-    } else {
-      toast.error(err instanceof ApiError ? err.message : 'Failed to add block rule');
-      return { deleted: false };
+    if (!(err instanceof ApiError && err.status === 409)) {
+      toastError(err, 'Failed to add rule');
+      return null;
     }
+    duplicate = true;
   }
 
-  let deleted = false;
-  if (source && !source.isFavorite) {
+  const kept = blocking && source.isFavorite && !source.isSpam;
+  let moved = false;
+  if (source.isSpam !== blocking && !kept) {
     try {
-      await api.deleteMail(source.id);
-      deleted = true;
+      await api.setSpam(source.id, blocking);
+      moved = true;
     } catch (err) {
-      // The rule stuck; only the cleanup failed — report it separately so the
-      // block itself is still confirmed below.
-      toast.error(err instanceof ApiError ? err.message : 'Failed to delete this message');
+      // The rule stuck; only the move failed — report it separately so the rule
+      // itself is still confirmed below.
+      toastError(err, 'Failed to move this message');
     }
   }
 
-  const subject =
-    ruleType === 'domain' ? `Blocked domain ${normalized}.` : `Blocked ${normalized}.`;
-  let tail = ' Future mail will be dropped.';
-  if (deleted) tail = ' This message was deleted; future mail will be dropped.';
-  else if (source?.isFavorite) {
-    tail = ' Future mail will be dropped — this starred message was kept.';
-  }
+  const verb = blocking ? 'blocked' : 'allowed';
+  let tail = blocking
+    ? ' Future mail goes to spam.'
+    : ' Future mail that passes DMARC skips less specific block rules.';
+  if (moved) tail += blocking ? ' This message was moved to spam.' : ' This message was moved out of spam.';
+  else if (kept) tail += ' This starred message was kept.';
 
-  if (duplicate) toast.info(`${normalized} is already blocked.${tail}`);
-  else toast.success(`${subject}${tail}`);
+  if (duplicate) toast.info(`${normalized} is already ${verb}.${tail}`);
+  else toast.success(`${blocking ? 'Blocked' : 'Allowed'} ${normalized}.${tail}`);
 
-  return { deleted };
+  return moved ? blocking : null;
 }
