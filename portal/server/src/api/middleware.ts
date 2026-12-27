@@ -37,3 +37,120 @@ export function createRateLimiter(capacity: number, refillPerSec: number) {
     return true;
   };
 }
+
+const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const ALLOWED_FETCH_SITES = new Set(['same-origin', 'none']);
+const MAIL_MUTATION_PATH_RE =
+  /^\/api\/mails\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(?:favorite|spam)$/i;
+
+function requiresJsonBody(method: string, path: string): boolean {
+  if (method === 'POST' && path === '/api/block-rules') return true;
+  if (method === 'PUT' && path === '/api/settings') return true;
+  if (method === 'PUT' && MAIL_MUTATION_PATH_RE.test(path)) return true;
+  return false;
+}
+
+function firstHeaderValue(value: string | undefined): string | undefined {
+  const first = value?.split(',', 1)[0]?.trim();
+  return first ? first : undefined;
+}
+
+function isOriginAllowed(
+  originHeader: string,
+  reqUrl: string,
+  forwardedProto: string | undefined,
+  forwardedHost: string | undefined,
+  hostHeader: string | undefined,
+): boolean {
+  const trimmedOrigin = originHeader.trim();
+  if (!trimmedOrigin || trimmedOrigin.endsWith('/')) return false;
+
+  let parsedOrigin: URL;
+  try {
+    parsedOrigin = new URL(trimmedOrigin);
+  } catch {
+    return false;
+  }
+  if (
+    (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') ||
+    parsedOrigin.pathname !== '/' ||
+    parsedOrigin.search !== '' ||
+    parsedOrigin.hash !== '' ||
+    parsedOrigin.username !== '' ||
+    parsedOrigin.password !== ''
+  ) {
+    return false;
+  }
+
+  let parsedReqUrl: URL;
+  try {
+    parsedReqUrl = new URL(reqUrl);
+  } catch {
+    return false;
+  }
+
+  const rawProto = firstHeaderValue(forwardedProto)?.toLowerCase();
+  const expectedProto =
+    rawProto === 'http' || rawProto === 'https'
+      ? rawProto
+      : parsedReqUrl.protocol.replace(/:$/, '').toLowerCase();
+
+  const expectedHost =
+    firstHeaderValue(forwardedHost) ?? firstHeaderValue(hostHeader) ?? parsedReqUrl.host;
+  if (!expectedHost || /[\s/?#@]/.test(expectedHost)) return false;
+
+  let expectedOrigin: string;
+  try {
+    expectedOrigin = new URL(`${expectedProto}://${expectedHost}`).origin;
+  } catch {
+    return false;
+  }
+
+  return parsedOrigin.origin === expectedOrigin;
+}
+
+/**
+ * Same-origin CSRF guard for `/api/*` state-changing requests.
+ *
+ * Enforces Fetch Metadata (`Sec-Fetch-Site`), `Origin` matching (with
+ * reverse-proxy `X-Forwarded-Proto` / `X-Forwarded-Host` support), and
+ * `Content-Type: application/json` on JSON-body endpoints. Requests omitting
+ * both `Origin` and `Sec-Fetch-Site` (e.g. CLI/curl) pass the origin checks,
+ * and `/api/signal` is exempt (gated by `X-Signal-Key`).
+ */
+export const csrfProtection: MiddlewareHandler = async (c, next) => {
+  if (c.req.path === '/api/signal') return next();
+
+  const method = c.req.method.toUpperCase();
+  if (!STATE_CHANGING_METHODS.has(method)) return next();
+
+  const secFetchSite = c.req.header('sec-fetch-site');
+  if (secFetchSite !== undefined) {
+    if (!ALLOWED_FETCH_SITES.has(secFetchSite.trim().toLowerCase())) {
+      return c.json({ error: 'forbidden' }, 403);
+    }
+  }
+
+  const origin = c.req.header('origin');
+  if (origin !== undefined) {
+    const ok = isOriginAllowed(
+      origin,
+      c.req.url,
+      c.req.header('x-forwarded-proto'),
+      c.req.header('x-forwarded-host'),
+      c.req.header('host'),
+    );
+    if (!ok) {
+      return c.json({ error: 'forbidden' }, 403);
+    }
+  }
+
+  if (requiresJsonBody(method, c.req.path)) {
+    const mediaType = c.req.header('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+    if (mediaType !== 'application/json') {
+      return c.json({ error: 'unsupported_media_type' }, 415);
+    }
+  }
+
+  return next();
+};

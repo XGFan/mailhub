@@ -62,7 +62,7 @@ import {
   searchQueryDoc,
 } from './search';
 
-import { createRateLimiter, securityHeaders } from './middleware';
+import { createRateLimiter, csrfProtection, securityHeaders } from './middleware';
 import {
   LIST_COLUMNS, toListItem, getMail, downloadRawMail, downloadAttachment, setMailFavorite, setMailSpam,
 } from './mail-store';
@@ -133,6 +133,12 @@ app.use('/api/*', async (c, next) => {
   if (candidate && isValidApiKey(candidate, keys)) return next();
   return c.json({ error: 'unauthorized', message: 'invalid or missing API key' }, 401);
 });
+
+// ---------------------------------------------------------------------------
+// CSRF protection — validates Sec-Fetch-Site, Origin, and JSON Content-Type
+// on state-changing `/api/*` requests (exempting `/api/signal`).
+// ---------------------------------------------------------------------------
+app.use('/api/*', csrfProtection);
 
 // ---------------------------------------------------------------------------
 // In-memory token-bucket rate limiting (single-user; keyed by client hint).
