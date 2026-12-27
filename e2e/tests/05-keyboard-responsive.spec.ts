@@ -17,43 +17,39 @@ test.beforeAll(async () => {
 test('AC13: ↑/↓ move the active row and Enter opens it', async ({ page }) => {
   await page.goto('/');
 
-  const listbox = page.locator('[role="listbox"]');
-  await expect(listbox).toBeVisible();
+  const list = page.getByRole('list', { name: 'Messages' });
+  await expect(list).toBeVisible();
 
-  const id0 = await rows(page).nth(0).getAttribute('id');
-  const id1 = await rows(page).nth(1).getAttribute('id');
-  expect(id0).toBeTruthy();
-  expect(id1).toBeTruthy();
+  const row0Button = rows(page).nth(0).locator('[data-row-control="primary"]');
+  const row1Button = rows(page).nth(1).locator('[data-row-control="primary"]');
 
-  await listbox.focus();
-  // Starts on the first row.
-  await expect(listbox).toHaveAttribute('aria-activedescendant', id0!);
+  await row0Button.focus();
+  await expect(row0Button).toBeFocused();
 
-  // ↓ moves the active descendant to the second row, Enter opens it.
+  // ↓ moves DOM focus to the second row's primary button, Enter opens it.
   await page.keyboard.press('ArrowDown');
-  await expect(listbox).toHaveAttribute('aria-activedescendant', id1!);
+  await expect(row1Button).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(rows(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(row1Button).toHaveAttribute('aria-current', 'true');
   await expect(page.getByRole('article', { name: 'Message' })).toBeVisible();
 
-  // ↑ moves back to the first row, Enter opens that one.
-  await listbox.focus();
+  // ↑ moves back to the first row's primary button, Enter opens that one.
+  await row1Button.focus();
   await page.keyboard.press('ArrowUp');
-  await expect(listbox).toHaveAttribute('aria-activedescendant', id0!);
+  await expect(row0Button).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(rows(page).nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect(row0Button).toHaveAttribute('aria-current', 'true');
 });
 
 /**
  * Seed a fresh mail (it sorts newest → row 0 → the initial active row), focus
- * the list, and press `key`. Returns the seeded token.
+ * its primary button, and press `key`. Returns the seeded token.
  */
 async function seedAndPressOnActiveRow(page: Page, key: 'Delete' | 'Backspace'): Promise<string> {
   const mail = await seedMail({ subjectText: `Keyboard ${key}` });
   await page.goto('/');
-  const listbox = page.locator('[role="listbox"]');
   await expect(rows(page).nth(0)).toContainText(mail.token); // newest-first ⇒ ours
-  await listbox.focus();
+  await rows(page).nth(0).locator('[data-row-control="primary"]').focus();
   await page.keyboard.press(key);
   return mail.token;
 }

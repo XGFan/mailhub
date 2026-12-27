@@ -181,7 +181,7 @@ test('blocking from a starred mail keeps that message in place', async ({ page }
 
   const row = rowByToken(page, seeded.token);
   await row.hover();
-  await row.getByRole('button', { name: 'Star', exact: true }).click();
+  await row.getByRole('button', { name: /^Star / }).click();
   await expect(row.getByRole('button', { name: 'Unstar' })).toBeVisible();
 
   await row.getByRole('button', { name: 'More actions' }).click();
@@ -206,7 +206,7 @@ test('a star set from the list is respected when blocking from the open pane', a
   });
   const row = rowByToken(page, seeded.token);
   await row.hover();
-  await row.getByRole('button', { name: 'Star', exact: true }).click();
+  await row.getByRole('button', { name: /^Star / }).click();
   await expect(row.getByRole('button', { name: 'Unstar' })).toBeVisible();
   await expect(pane(page).getByRole('button', { name: 'Spam and rules' })).toBeDisabled();
   await expect(pane(page).getByRole('button', { name: 'Star' })).toBeDisabled();

@@ -43,21 +43,21 @@ export async function typeQuery(page: Page, q: string): Promise<void> {
   await box.fill(q);
 }
 
-/** All message-list rows (role=option). */
+/** All message-list rows (`<li>` inside the Messages list). */
 export function rows(page: Page): Locator {
-  return page.getByRole('option');
+  return page.getByRole('list', { name: 'Messages' }).getByRole('listitem');
 }
 
 /** The one row whose text contains `token` (tokens are unique per seeded mail). */
 export function rowByToken(page: Page, token: string): Locator {
-  return page.getByRole('option').filter({ hasText: token });
+  return rows(page).filter({ hasText: token });
 }
 
 /** Open the seeded mail identified by `token` and wait for its detail to render. */
 export async function openMailByToken(page: Page, token: string): Promise<void> {
   const row = rowByToken(page, token);
   await expect(row).toBeVisible();
-  await row.click();
+  await row.locator('[data-row-control="primary"]').click();
   await expect(page.getByRole('article', { name: 'Message' })).toBeVisible();
 }
 

@@ -134,57 +134,81 @@ export function MailList(props: Props) {
     onSpamChanged,
   } = props;
 
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   // Mails queued for the confirm dialog (one from a row menu, or the selection).
   const [pendingDelete, setPendingDelete] = useState<MailListItem[] | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   // Keep the keyboard-active row scrolled into view.
   useEffect(() => {
-    const el = listRef.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`);
+    const el = listRef.current?.querySelector<HTMLElement>(`li[data-index="${activeIndex}"]`);
     el?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex, items]);
 
-  function handleKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+  function getRowIndexFromTarget(target: EventTarget | null): number {
+    if (target instanceof HTMLElement) {
+      const row = target.closest<HTMLElement>('li[data-index]');
+      if (row) {
+        const parsed = Number(row.dataset.index);
+        if (Number.isInteger(parsed) && parsed >= 0 && parsed < items.length) {
+          return parsed;
+        }
+      }
+    }
+    return activeIndex;
+  }
+
+  function focusRowPrimary(index: number) {
+    onActiveIndexChange(index);
+    const primary = listRef.current?.querySelector<HTMLButtonElement>(
+      `li[data-index="${index}"] [data-row-control="primary"]`,
+    );
+    primary?.focus();
+  }
+
+  function handleKeyDown(e: ReactKeyboardEvent<HTMLUListElement>) {
     if (items.length === 0) return;
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (!target) return;
+
+    // Never intercept keys inside open menus or editable text inputs.
+    if (target.closest('[role="menu"], input:not([type="checkbox"]), textarea, select')) {
+      return;
+    }
+
+    const currentIndex = getRowIndexFromTarget(target);
+
     switch (e.key) {
       case 'ArrowDown':
+        if (target.closest('[aria-haspopup="menu"]')) return;
         e.preventDefault();
-        onActiveIndexChange(Math.min(items.length - 1, activeIndex + 1));
+        focusRowPrimary(Math.min(items.length - 1, currentIndex + 1));
         break;
       case 'ArrowUp':
+        if (target.closest('[aria-haspopup="menu"]')) return;
         e.preventDefault();
-        onActiveIndexChange(Math.max(0, activeIndex - 1));
+        focusRowPrimary(Math.max(0, currentIndex - 1));
         break;
       case 'Home':
+        if (target.closest('[aria-haspopup="menu"]')) return;
         e.preventDefault();
-        onActiveIndexChange(0);
+        focusRowPrimary(0);
         break;
       case 'End':
+        if (target.closest('[aria-haspopup="menu"]')) return;
         e.preventDefault();
-        onActiveIndexChange(items.length - 1);
-        break;
-      case 'Enter': {
-        e.preventDefault();
-        const item = items[activeIndex];
-        if (selectionMode && item) onToggleSelect(item.id);
-        else onOpen(activeIndex);
-        break;
-      }
-      case ' ':
-        if (selectionMode) {
-          e.preventDefault();
-          const item = items[activeIndex];
-          if (item) onToggleSelect(item.id);
-        }
+        focusRowPrimary(items.length - 1);
         break;
       case 'Delete':
       case 'Backspace': {
-        // Only fires while the listbox itself has focus, so typing in the
-        // search input is never intercepted. Opens the shared confirm dialog.
+        // Only fires when a row's primary button or checkbox has focus, never
+        // inside open menus, action buttons, or text inputs.
+        if (!target.matches('[data-row-control="primary"], [data-row-control="checkbox"]')) {
+          return;
+        }
         e.preventDefault();
         if (selectionMode && selectedIds.size > 0) setPendingDelete(selectedItems);
-        else if (items[activeIndex]) setPendingDelete([items[activeIndex]]);
+        else if (items[currentIndex]) setPendingDelete([items[currentIndex]]);
         break;
       }
       default:
@@ -206,7 +230,6 @@ export function MailList(props: Props) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const startIdx = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const endIdx = Math.min(total, page * pageSize);
-  const activeDescId = items[activeIndex] ? `mail-opt-${items[activeIndex].id}` : undefined;
 
   const selectedItems = items.filter((i) => selectedIds.has(i.id));
   const allChecked = items.length > 0 && items.every((i) => selectedIds.has(i.id));
@@ -379,34 +402,31 @@ export function MailList(props: Props) {
           )
         ) : (
           <ScrollArea className="h-full">
-            <div
+            <ul
               ref={listRef}
-              role="listbox"
               aria-label="Messages"
-              aria-activedescendant={activeDescId}
-              tabIndex={0}
               onKeyDown={handleKeyDown}
-              className="divide-y divide-joy-border outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-joy-focus"
+              className="m-0 list-none divide-y divide-joy-border p-0"
             >
               {items.map((item, index) => (
-                <div key={item.id} data-index={index}>
-                  <MailListRow
-                    item={item}
-                    optionId={`mail-opt-${item.id}`}
-                    isSelected={item.id === selectedId}
-                    isActive={index === activeIndex}
-                    query={query}
-                    selectionMode={selectionMode}
-                    isChecked={selectedIds.has(item.id)}
-                    onClick={() => onOpen(index)}
-                    onToggleSelect={() => onToggleSelect(item.id)}
-                    onToggleFavorite={onToggleFavorite}
-                    onRequestDelete={(m) => setPendingDelete([m])}
-                    onSpamChanged={onSpamChanged}
-                  />
-                </div>
+                <MailListRow
+                  key={item.id}
+                  index={index}
+                  item={item}
+                  isSelected={item.id === selectedId}
+                  isActive={index === activeIndex}
+                  query={query}
+                  selectionMode={selectionMode}
+                  isChecked={selectedIds.has(item.id)}
+                  onClick={() => onOpen(index)}
+                  onFocus={() => onActiveIndexChange(index)}
+                  onToggleSelect={() => onToggleSelect(item.id)}
+                  onToggleFavorite={onToggleFavorite}
+                  onRequestDelete={(m) => setPendingDelete([m])}
+                  onSpamChanged={onSpamChanged}
+                />
               ))}
-            </div>
+            </ul>
           </ScrollArea>
         )}
       </div>
