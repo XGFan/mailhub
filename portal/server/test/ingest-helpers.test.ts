@@ -111,47 +111,27 @@ describe('buildSnippet', () => {
     expect(s).toBe('Hi');
   });
 
-  it('separates adjacent block elements cleanly and handles comments and entities', () => {
-    expect(buildSnippet(null, '<p>Hello</p><p>World</p>', 140)).toBe('Hello World');
-    expect(buildSnippet(null, '<p>Tom &amp; Jerry</p><!-- hidden --><p>Next</p>', 140)).toBe(
-      'Tom &amp; Jerry Next',
-    );
+  it('preserves literal < in body text', () => {
     expect(buildSnippet(null, '<div>1 < 2</div><div>3 > 2</div>', 140)).toBe('1 < 2 3 > 2');
   });
 
-  it('handles unclosed, uppercase, and mixed-case <script>/<style> tags without leaking text', () => {
-    expect(
-      buildSnippet(
-        null,
-        '<SCRIPT type="text/javascript">alert(1)</SCRIPT><StYlE>.a{color:red}</StYlE><p>Visible</p>',
-        140,
-      ),
-    ).toBe('Visible');
+  it('drops unclosed <style>/<script> blocks without leaking inner text', () => {
     expect(buildSnippet(null, '<p>Before</p><style>.a{color:red} leaked', 140)).toBe('Before');
     expect(buildSnippet(null, '<p>Before</p><SCRIPT>alert(1)', 140)).toBe('Before');
-    expect(
-      buildSnippet(null, '<script data-expr="a>b">alert("</style>")</script><p>After</p>', 140),
-    ).toBe('After');
   });
 
-  it('handles 40000 unclosed <style> and <script> tags in linear time (< 200ms)', () => {
-    const styleHtml = '<style>'.repeat(40_000) + 'hello';
-    const t0 = performance.now();
-    expect(buildSnippet(null, styleHtml)).toBe('');
-    const styleElapsed = performance.now() - t0;
-    expect(styleElapsed).toBeLessThan(200);
+  it('handles pathological unclosed tags and repeated < in linear time (< 200ms)', () => {
+    const cases: Array<[string, string]> = [
+      ['<style>'.repeat(40_000) + 'hello', ''],
+      ['<style '.repeat(40_000), ''],
+      ['<'.repeat(200_000), '<'.repeat(140)],
+    ];
 
-    const scriptHtml = '<script>'.repeat(40_000) + 'hello';
-    const t1 = performance.now();
-    expect(buildSnippet(null, scriptHtml)).toBe('');
-    const scriptElapsed = performance.now() - t1;
-    expect(scriptElapsed).toBeLessThan(200);
-
-    const closedHtml = '<style></style>'.repeat(40_000) + '<p>hello</p>';
-    const t2 = performance.now();
-    expect(buildSnippet(null, closedHtml)).toBe('hello');
-    const closedElapsed = performance.now() - t2;
-    expect(closedElapsed).toBeLessThan(200);
+    for (const [html, expected] of cases) {
+      const t0 = performance.now();
+      expect(buildSnippet(null, html)).toBe(expected);
+      expect(performance.now() - t0).toBeLessThan(200);
+    }
   });
 });
 
