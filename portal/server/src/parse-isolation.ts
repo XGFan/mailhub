@@ -10,10 +10,11 @@ import type { ParsedAttachment, ParsedMail } from './parser';
 const WORKER_URL = new URL('./parse-worker.ts', import.meta.url);
 
 /**
- * Default V8 resource limits for the parse worker. Sized to leave comfortable
- * headroom below the 512 MiB container memory limit in deploy/k8s/deployment.yaml
- * while still allowing legitimate emails up to MAX_MAIL_BYTES (~26 MiB) with
- * large binary attachments (stored in ArrayBuffers outside the V8 heap).
+ * V8 heap limits for the parse worker. They cap the JS heap only: decoded bodies
+ * and attachments live outside it, so a 17 MiB HTML body still peaks at about
+ * 750 MiB for the whole process (much larger ones hit the cap and are rejected).
+ * Keep the container memory limit at 1 GiB or more: at 512 MiB such a mail
+ * OOM-kills the pod with or without these limits.
  */
 export const PARSE_WORKER_RESOURCE_LIMITS: Readonly<ResourceLimits> = {
   maxOldGenerationSizeMb: 192,
