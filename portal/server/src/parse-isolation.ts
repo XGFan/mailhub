@@ -1,22 +1,38 @@
 /**
  * `parseInIsolation` — run the MIME parse inside a worker_thread bounded by a
- * timeout. On timeout or crash the worker is terminated and the promise
- * rejects, so the ingestor routes the offending object to `dead/` instead of
- * hanging the loop (sec-M2).
+ * timeout and V8 memory `resourceLimits`. On timeout, OOM, or crash the worker
+ * is terminated and the promise rejects, so the ingestor routes the offending
+ * object to `dead/` instead of hanging or OOM-killing the portal (sec-M2).
  */
-import { Worker } from 'node:worker_threads';
+import { Worker, type ResourceLimits } from 'node:worker_threads';
 import type { ParsedAttachment, ParsedMail } from './parser';
 
 const WORKER_URL = new URL('./parse-worker.ts', import.meta.url);
 
 /**
- * Build the worker's execArgv. Under `tsx`/`node --import tsx` the parent's
- * execArgv already carries the TS loader, so we inherit it; otherwise we append
- * `--import tsx` so the .ts worker still loads (e.g. under a plain node parent).
+ * Default V8 resource limits for the parse worker. Sized to leave comfortable
+ * headroom below the 512 MiB container memory limit in deploy/k8s/deployment.yaml
+ * while still allowing legitimate emails up to MAX_MAIL_BYTES (~26 MiB) with
+ * large binary attachments (stored in ArrayBuffers outside the V8 heap).
+ */
+export const PARSE_WORKER_RESOURCE_LIMITS: Readonly<ResourceLimits> = {
+  maxOldGenerationSizeMb: 192,
+  maxYoungGenerationSizeMb: 32,
+  codeRangeSizeMb: 32,
+};
+
+/**
+ * Build the worker's execArgv so it can load `.ts` modules (including
+ * extensionless relative imports like `./parser`) under `tsx`, `vitest`, or
+ * plain `node`. Note: `--import tsx` skips registration in non-main threads on
+ * Node < 24.11, so we explicitly call `register()` from `tsx/esm/api`.
  */
 function tsxExecArgv(): string[] {
-  const argv = process.execArgv;
-  return argv.some((a) => a.includes('tsx')) ? argv : [...argv, '--import', 'tsx'];
+  const apiUrl = import.meta.resolve('tsx/esm/api');
+  const preload = `data:text/javascript,${encodeURIComponent(
+    `import { register } from ${JSON.stringify(apiUrl)}; register();`,
+  )}`;
+  return ['--import', preload];
 }
 
 interface WorkerReply {
@@ -43,8 +59,12 @@ function reviveMail(mail: ParsedMail): ParsedMail {
   return { ...mail, attachments };
 }
 
-/** Parse `buf` in an isolated worker, rejecting after `timeoutMs`. */
-export function parseInIsolation(buf: Buffer, timeoutMs: number): Promise<ParsedMail> {
+/** Parse `buf` in an isolated worker, rejecting on timeout or memory exhaustion. */
+export function parseInIsolation(
+  buf: Buffer,
+  timeoutMs: number,
+  resourceLimits: ResourceLimits = PARSE_WORKER_RESOURCE_LIMITS,
+): Promise<ParsedMail> {
   return new Promise((resolve, reject) => {
     // Copy out of the (possibly pooled) Buffer into a standalone ArrayBuffer
     // we can transfer to the worker.
@@ -52,14 +72,17 @@ export function parseInIsolation(buf: Buffer, timeoutMs: number): Promise<Parsed
       buf.byteOffset,
       buf.byteOffset + buf.byteLength,
     ) as ArrayBuffer;
-    const worker = new Worker(WORKER_URL, { execArgv: tsxExecArgv() });
+    const worker = new Worker(WORKER_URL, {
+      execArgv: tsxExecArgv(),
+      resourceLimits,
+    });
 
     let settled = false;
     const finish = (fn: () => void) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      void worker.terminate();
+      void worker.terminate().catch(() => {});
       fn();
     };
 
