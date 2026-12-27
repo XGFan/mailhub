@@ -2,8 +2,9 @@ import { serve } from '@hono/node-server';
 import { app, clientApp } from './api/index';
 import { config } from './config';
 import { runMigrations } from './db/migrate';
-import { startPolling } from './ingestor';
-import { startPurgeScheduler } from './purge';
+import { startPolling, stopPolling } from './ingestor';
+import { shutdownParseWorker } from './parse-isolation';
+import { startPurgeScheduler, stopPurgeScheduler } from './purge';
 
 /**
  * Portal entrypoint: apply migrations (best-effort — the API still comes up so
@@ -22,13 +23,27 @@ async function main(): Promise<void> {
     );
   }
 
-  serve({ fetch: app.fetch, port: config.port });
+  const server = serve({ fetch: app.fetch, port: config.port });
   console.log(`[portal] API listening on http://0.0.0.0:${config.port}`);
-  serve({ fetch: clientApp.fetch, port: config.clientPort });
+  const clientServer = serve({ fetch: clientApp.fetch, port: config.clientPort });
   console.log(`[portal] client API listening on http://0.0.0.0:${config.clientPort}`);
 
   startPolling();
   startPurgeScheduler();
+
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[portal] received ${signal}, shutting down`);
+    stopPolling();
+    stopPurgeScheduler();
+    server.close();
+    clientServer.close();
+    void shutdownParseWorker().finally(() => process.exit(0));
+  };
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
 main().catch((err) => {
