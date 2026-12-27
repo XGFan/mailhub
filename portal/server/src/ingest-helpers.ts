@@ -58,30 +58,98 @@ export function trustedAuthResults(header: string | null): string | null {
   return /^mx\.cloudflare\.net[\s;]/.test(line) ? line : null;
 }
 
+interface ParsedAuthResults {
+  spf: string[];
+  dkim: string[];
+  dmarc: string[];
+  /** True when the header contains an unclosed or unmatched quote/comment. */
+  malformed: boolean;
+}
+
+const METHOD_RESULT_RE = /^(spf|dkim|dmarc)=(\w+)$/;
+const RAW_DMARC_FAIL_RE = /[\s;]dmarc=fail(?=[\s;(]|$)/;
+
 /**
- * All results of one method, e.g. ['none', 'pass'] for spf (`policy.dmarc=` is a
- * property, not a result). This deliberately scans comments and quoted strings
- * too: Cloudflare may echo sender-controlled text there (DKIM selector, envelope
- * sender), and skipping them would let an unbalanced quote hide a real result.
- * Scanning everything, such text can only add results. A result must stand alone
- * between separators, so an address like `dmarc=fail+x@a.com` is not one.
+ * Single-pass RFC 8601 scanner for top-level spf/dkim/dmarc method results
+ * (ignoring property tokens like `policy.dmarc=`). Skips balanced RFC 5322
+ * comments (nested parens and `\` escapes) and quoted strings (`"` and `\`
+ * escapes) so sender-controlled text echoed by Cloudflare cannot inject
+ * synthetic pass or temperror verdicts. Flags unbalanced quotes/comments as
+ * `malformed` so callers fail closed.
  */
-function methodResults(auth: string, method: 'spf' | 'dkim' | 'dmarc'): string[] {
-  return [...auth.matchAll(new RegExp(`[\\s;]${method}=(\\w+)(?=[\\s;(]|$)`, 'g'))].map((m) => m[1]);
+function parseAuthResults(auth: string): ParsedAuthResults {
+  const results: ParsedAuthResults = { spf: [], dkim: [], dmarc: [], malformed: false };
+  let commentDepth = 0;
+  let inQuote = false;
+  let token = '';
+
+  const flush = () => {
+    if (!token) return;
+    const match = METHOD_RESULT_RE.exec(token);
+    if (match) results[match[1] as 'spf' | 'dkim' | 'dmarc'].push(match[2]);
+    token = '';
+  };
+
+  for (let i = 0; i < auth.length; i++) {
+    const ch = auth[i];
+    if (inQuote) {
+      if (ch === '\\') {
+        if (i + 1 < auth.length) i++;
+        else results.malformed = true;
+      } else if (ch === '"') {
+        inQuote = false;
+      }
+      continue;
+    }
+    if (commentDepth > 0) {
+      if (ch === '\\') {
+        if (i + 1 < auth.length) i++;
+        else results.malformed = true;
+      } else if (ch === '(') {
+        commentDepth++;
+      } else if (ch === ')') {
+        commentDepth--;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuote = true;
+      // Record that this token contained a quote so adjacent text cannot form
+      // a bare `<method>=<result>` token.
+      token += '"';
+    } else if (ch === '(') {
+      flush();
+      commentDepth = 1;
+    } else if (ch === ')') {
+      flush();
+      results.malformed = true;
+    } else if (ch === ';' || /\s/.test(ch)) {
+      flush();
+    } else {
+      token += ch;
+    }
+  }
+  flush();
+
+  if (inQuote || commentDepth > 0) results.malformed = true;
+  return results;
 }
 
 /**
  * Does sender authentication mark this mail as spam? DMARC decides when it has a
  * verdict: forwarding and extra signatures make single SPF/DKIM failures normal.
  * Without one, mail that passed neither SPF nor DKIM is spam. No verdict at all,
- * or a temporary DNS error, never hides mail.
+ * or a temporary DNS error, never hides mail. Unbalanced quotes/comments fail
+ * closed as spam, and a raw `dmarc=fail` is always honored so sender-controlled
+ * delimiters (e.g. in a DKIM selector) cannot hide a real DMARC failure.
  */
 export function isSpamFromAuth(auth: string | null): boolean {
   if (!auth) return false;
-  const dmarc = methodResults(auth, 'dmarc');
-  if (dmarc.includes('fail')) return true;
+  const { spf, dkim, dmarc, malformed } = parseAuthResults(auth);
+  if (malformed || dmarc.includes('fail') || RAW_DMARC_FAIL_RE.test(auth)) return true;
   if (dmarc.includes('pass')) return false;
-  const checks = [...methodResults(auth, 'spf'), ...methodResults(auth, 'dkim')];
+  const checks = [...spf, ...dkim];
   return (
     checks.length > 0 &&
     !checks.includes('pass') &&
@@ -91,11 +159,13 @@ export function isSpamFromAuth(auth: string | null): boolean {
 
 /**
  * The From domain DMARC vouches for, or null. Strict, because allow rules rely on
- * it: a second DMARC result means injected text, and so may a result that follows
- * a quote or comment.
+ * it: malformed quoting/comments, a second DMARC result, or a result that follows
+ * a quote or comment means injected text.
  */
 export function verifiedFromDomain(auth: string | null): string | null {
-  if (!auth || methodResults(auth, 'dmarc').length !== 1) return null;
+  if (!auth) return null;
+  const { dmarc, malformed } = parseAuthResults(auth);
+  if (malformed || dmarc.length !== 1 || RAW_DMARC_FAIL_RE.test(auth)) return null;
   return /^[^"(]*[\s;]dmarc=pass\s+header\.from=([^\s;"()]+)/.exec(auth)?.[1] ?? null;
 }
 

@@ -7,7 +7,7 @@ import {
   trustedAuthResults,
   verifiedFromDomain,
 } from '../src/ingest-helpers';
-import type { ParsedAttachment } from '../src/parser';
+import { parseRaw, type ParsedAttachment } from '../src/parser';
 
 describe('receivedAtFromKey', () => {
   it('derives the time from the key epoch prefix', () => {
@@ -93,6 +93,53 @@ describe('sender authentication verdict', () => {
     }
     // No real DMARC result at all: the only one is inside the echoed address.
     expect(verified(`${CF}${spf(`"a) ${fake} x"@evil.com`)}`)).toBeNull();
+  });
+
+  it('ignores passing or temperror tokens inside comments and quoted local-parts', async () => {
+    for (const injected of ['spf=pass', 'dkim=pass', 'dmarc=pass', 'spf=temperror', 'dmarc=temperror']) {
+      const local = `"marker ${injected} "@example.invalid`;
+      const failHeader = `${CF}spf=fail (mx.cloudflare.net: domain of ${local} does not designate 192.0.2.1 as permitted sender) smtp.mailfrom=${local}; dkim=none`;
+      const noneHeader = `${CF}spf=none (mx.cloudflare.net: no SPF records found for ${local}) smtp.mailfrom=${local}`;
+
+      expect(spam(failHeader)).toBe(true);
+      expect(spam(noneHeader)).toBe(true);
+      expect(verified(failHeader)).toBeNull();
+
+      // End-to-end through parseRaw -> trustedAuthResults -> isSpamFromAuth.
+      const parsed = await parseRaw(
+        Buffer.from(`Authentication-Results: ${failHeader}\r\nFrom: sender@example.invalid\r\n\r\nbody\r\n`),
+      );
+      expect(isSpamFromAuth(trustedAuthResults(parsed.authResultsHeader))).toBe(true);
+    }
+  });
+
+  it('handles nested comments, escaped quotes/parens, and fails closed on malformed quoting', () => {
+    // Nested RFC 5322 comments and escaped parens inside comments.
+    expect(
+      spam(`${CF}spf=fail (outer (inner spf=pass) still outer dkim=pass) smtp.mailfrom=a@example.invalid; dkim=none`),
+    ).toBe(true);
+    expect(
+      spam(`${CF}spf=fail (escaped \\) spf=pass still in comment) smtp.mailfrom=a@example.invalid; dkim=none`),
+    ).toBe(true);
+    // Escaped quotes inside a quoted local-part.
+    expect(
+      spam(`${CF}spf=fail smtp.mailfrom="a\\" spf=pass \\"b"@example.invalid; dkim=none`),
+    ).toBe(true);
+    // Escaped backslash immediately before a closing quote still closes the quote cleanly.
+    expect(
+      spam(`${CF}spf=fail smtp.mailfrom="a\\\\"@example.invalid; dkim=pass header.d=a.com`),
+    ).toBe(false);
+    // Unclosed quote or comment fails closed as spam and refuses verifiedFromDomain.
+    expect(spam(`${CF}dkim=pass header.d=evil.com header.s=x"`)).toBe(true);
+    expect(verified(`${CF}dmarc=pass header.from=a.com; dkim=pass header.s=x"`)).toBeNull();
+    expect(spam(`${CF}dkim=pass header.d=evil.com header.s=x(`)).toBe(true);
+    expect(verified(`${CF}dmarc=pass header.from=a.com; dkim=pass header.s=x(`)).toBeNull();
+    // Paired quotes in selectors cannot swallow a real dmarc=fail in between.
+    expect(
+      spam(
+        `${CF}dkim=pass header.d=evil.com header.s=x" header.b=a dmarc=fail (policy not aligned) header.from=victim.com; dkim=pass header.d=evil.com header.s=y" header.b=b`,
+      ),
+    ).toBe(true);
   });
 });
 
