@@ -108,10 +108,13 @@ export function buildSnippet(
   let source = textBody ?? '';
   if (!source.trim() && htmlRaw) {
     // Drop script/style blocks entirely (their inner text is not readable
-    // content) before stripping the remaining tags.
+    // content) before stripping the remaining tags. Both patterns match to `$`
+    // when unclosed so a missing `>` or closing tag consumes the rest of the
+    // input once instead of re-scanning to EOF from every subsequent `<`
+    // (quadratic backtracking on crafted HTML).
     source = htmlRaw
-      .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-      .replace(/<[^>]*>/g, ' ');
+      .replace(/<(script|style)\b[^>]*(?:>[\s\S]*?(?:<\/\1>|$)|$)/gi, ' ')
+      .replace(/<[a-z\/!?][^>]*(?:>|$)/gi, ' ');
   }
   const collapsed = source.replace(/\s+/g, ' ').trim();
   return collapsed.length > max ? collapsed.slice(0, max) : collapsed;
