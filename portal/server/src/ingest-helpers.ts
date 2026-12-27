@@ -99,22 +99,171 @@ export function verifiedFromDomain(auth: string | null): string | null {
   return /^[^"(]*[\s;]dmarc=pass\s+header\.from=([^\s;"()]+)/.exec(auth)?.[1] ?? null;
 }
 
+function isAsciiWhitespace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12;
+}
+
+function isWhitespaceChar(text: string, index: number): boolean {
+  const code = text.charCodeAt(index);
+  if (code <= 32) {
+    return isAsciiWhitespace(code) || code === 11;
+  }
+  return code >= 0x80 && /\s/.test(text[index]);
+}
+
+function isAsciiAlpha(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function isTagStartChar(code: number): boolean {
+  return isAsciiAlpha(code) || code === 47 /* / */ || code === 33 /* ! */ || code === 63 /* ? */;
+}
+
+function isTagNameBoundary(code: number): boolean {
+  return isAsciiWhitespace(code) || code === 47 /* / */ || code === 62 /* > */;
+}
+
+/**
+ * Scan forward from `start` (just after `<`) to the closing `>` of an HTML tag,
+ * ignoring `>` inside quoted attribute values. Never rewinds; returns -1 if the
+ * tag is unclosed before EOF.
+ */
+function findTagEnd(html: string, start: number): number {
+  const len = html.length;
+  let quote = 0;
+  let expectAttrValue = false;
+  for (let j = start; j < len; j++) {
+    const ch = html.charCodeAt(j);
+    if (quote !== 0) {
+      if (ch === quote) quote = 0;
+    } else if (ch === 62 /* > */) {
+      return j;
+    } else if (expectAttrValue && (ch === 34 /* " */ || ch === 39 /* ' */)) {
+      quote = ch;
+      expectAttrValue = false;
+    } else if (ch === 61 /* = */) {
+      expectAttrValue = true;
+    } else if (!isAsciiWhitespace(ch)) {
+      expectAttrValue = false;
+    }
+  }
+  return -1;
+}
+
+/** Collapse whitespace runs and return up to `max` characters without scanning past `max`. */
+function collapseWhitespace(text: string, max: number): string {
+  const len = text.length;
+  let out = '';
+  let pendingSpace = false;
+  for (let i = 0; i < len && out.length < max; i++) {
+    if (isWhitespaceChar(text, i)) {
+      if (out.length > 0) pendingSpace = true;
+      continue;
+    }
+    if (pendingSpace) {
+      out += ' ';
+      pendingSpace = false;
+      if (out.length >= max) break;
+    }
+    out += text[i];
+  }
+  return out;
+}
+
+/**
+ * Single-pass O(N) HTML-to-snippet extractor. Drops comments, `<script>` and
+ * `<style>` blocks (including unclosed ones), and all remaining tags, treating
+ * stripped tags as whitespace separators so adjacent block elements stay
+ * readable. Stops as soon as `max` collapsed characters are collected.
+ */
+function extractHtmlSnippet(html: string, max: number): string {
+  const len = html.length;
+  let out = '';
+  let pendingSpace = false;
+  let i = 0;
+
+  while (i < len && out.length < max) {
+    if (html.charCodeAt(i) === 60 /* < */) {
+      if (html.startsWith('<!--', i)) {
+        const commentEnd = html.indexOf('-->', i + 4);
+        if (commentEnd === -1) break;
+        i = commentEnd + 3;
+        if (out.length > 0) pendingSpace = true;
+        continue;
+      }
+
+      if (i + 1 < len && isTagStartChar(html.charCodeAt(i + 1))) {
+        let nameEnd = i + 1;
+        while (nameEnd < len && isAsciiAlpha(html.charCodeAt(nameEnd))) {
+          nameEnd++;
+        }
+        const tagName =
+          nameEnd > i + 1 ? html.slice(i + 1, nameEnd).toLowerCase() : '';
+        const isRawTextTag =
+          (tagName === 'script' || tagName === 'style') &&
+          (nameEnd === len || isTagNameBoundary(html.charCodeAt(nameEnd)));
+
+        const tagEnd = findTagEnd(html, i + 1);
+        if (tagEnd === -1) break;
+
+        if (isRawTextTag) {
+          let searchFrom = tagEnd + 1;
+          let foundClose = false;
+          while (searchFrom < len) {
+            const closeIdx = html.indexOf('</', searchFrom);
+            if (closeIdx === -1) break;
+            const afterName: number = closeIdx + 2 + tagName.length;
+            if (
+              afterName <= len &&
+              html.slice(closeIdx + 2, afterName).toLowerCase() === tagName &&
+              (afterName === len || isTagNameBoundary(html.charCodeAt(afterName)))
+            ) {
+              const closeEnd = html.indexOf('>', afterName);
+              i = closeEnd === -1 ? len : closeEnd + 1;
+              foundClose = true;
+              break;
+            }
+            searchFrom = closeIdx + 2;
+          }
+          if (!foundClose) break;
+        } else {
+          i = tagEnd + 1;
+        }
+
+        if (out.length > 0) pendingSpace = true;
+        continue;
+      }
+    }
+
+    if (isWhitespaceChar(html, i)) {
+      if (out.length > 0) pendingSpace = true;
+    } else {
+      if (pendingSpace) {
+        out += ' ';
+        pendingSpace = false;
+        if (out.length >= max) break;
+      }
+      out += html[i];
+    }
+    i++;
+  }
+
+  return out;
+}
+
 /** First ~140 chars of plain text (falling back to stripped HTML), collapsed. */
 export function buildSnippet(
   textBody: string | null,
   htmlRaw: string | null,
   max = 140,
 ): string {
-  let source = textBody ?? '';
-  if (!source.trim() && htmlRaw) {
-    // Drop script/style blocks entirely (their inner text is not readable
-    // content) before stripping the remaining tags.
-    source = htmlRaw
-      .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-      .replace(/<[^>]*>/g, ' ');
+  if (max <= 0) return '';
+  if (textBody) {
+    const collapsed = collapseWhitespace(textBody, max);
+    if (collapsed.length > 0) return collapsed;
   }
-  const collapsed = source.replace(/\s+/g, ' ').trim();
-  return collapsed.length > max ? collapsed.slice(0, max) : collapsed;
+  if (!htmlRaw) return '';
+  return extractHtmlSnippet(htmlRaw, max);
 }
 
 /** Is this attachment an inline (cid-referenced) part? */
