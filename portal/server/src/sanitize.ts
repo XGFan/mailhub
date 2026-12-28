@@ -52,8 +52,8 @@ export function sanitizeMailHtml(html: string, inlineCidMap: CidMap = {}): strin
       th: ['colspan', 'rowspan'],
       '*': ['align', 'valign', 'dir', 'title', 'width', 'height'],
     },
-    // Default (governs <a>): https/mailto only. No http, no js.
-    allowedSchemes: ['https', 'mailto', 'cid', 'data'],
+    // Default (governs <a>): https/mailto only. No http, no js, no cid/data.
+    allowedSchemes: ['https', 'mailto'],
     // <img> additionally keeps remote http/https URLs so the client can load
     // them on opt-in (blocked by the iframe CSP by default). javascript:/etc.
     // are absent → still dropped. cid: is rewritten to data: by the transform.
@@ -76,8 +76,10 @@ export function sanitizeMailHtml(html: string, inlineCidMap: CidMap = {}): strin
         // Inline cid: -> data: URI from the mail's inline parts.
         if (lower.startsWith('cid:')) {
           const cid = src.slice(4).replace(/^<|>$/g, '');
-          const dataUri = inlineCidMap[cid];
-          if (dataUri) return { tagName, attribs: { ...attribs, src: dataUri } };
+          const dataUri = Object.hasOwn(inlineCidMap, cid) ? inlineCidMap[cid] : undefined;
+          if (typeof dataUri === 'string' && dataUri.length > 0) {
+            return { tagName, attribs: { ...attribs, src: dataUri } };
+          }
           // Unknown cid — drop the src so nothing loads.
           const { src: _drop, ...rest } = attribs;
           return { tagName, attribs: rest };
