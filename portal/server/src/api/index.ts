@@ -7,7 +7,7 @@
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
-import { readFile, unlink } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -35,7 +35,7 @@ import { describeRoute, openAPIRouteHandler } from 'hono-openapi';
 import { z } from 'zod';
 import { config } from '../config';
 import { db, pool } from '../db/client';
-import { attachments, blockRules, mails, settings } from '../db/schema';
+import { blockRules, mails, settings } from '../db/schema';
 import { isValidBlockValue, normalizeBlockValue } from '../ingest-helpers';
 import { isIngestRunning, runIngestPass } from '../ingestor';
 import { headBucket } from '../r2';
@@ -65,7 +65,14 @@ import {
 
 import { createRateLimiter, securityHeaders } from './middleware';
 import {
-  LIST_COLUMNS, toListItem, getMail, downloadRawMail, downloadAttachment, setMailFavorite, setMailSpam,
+  LIST_COLUMNS,
+  toListItem,
+  getMail,
+  downloadRawMail,
+  downloadAttachment,
+  setMailFavorite,
+  setMailSpam,
+  deleteMailsWhere,
 } from './mail-store';
 
 export { clientApp } from './client';
@@ -450,32 +457,8 @@ api.delete(
     if (!mutationLimiter(clientKey(c))) return c.json({ error: 'rate_limited' }, 429);
     const id = c.req.param('id');
 
-    // Gather on-disk paths BEFORE deleting the row (the delete cascades attachments).
-    const rows = await db
-      .select({ rawPath: mails.rawPath })
-      .from(mails)
-      .where(eq(mails.id, id))
-      .limit(1);
-    if (rows.length === 0) return c.json({ error: 'not_found' }, 404);
-
-    const atts = await db
-      .select({ storagePath: attachments.storagePath })
-      .from(attachments)
-      .where(eq(attachments.mailId, id));
-
-    await db.delete(mails).where(eq(mails.id, id));
-
-    // Best-effort file cleanup — a missing file must never fail the delete.
-    for (const p of [rows[0].rawPath, ...atts.map((a) => a.storagePath)]) {
-      if (!p) continue;
-      try {
-        await unlink(p);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-          console.error(`[delete] failed to unlink ${p}`, err);
-        }
-      }
-    }
+    const { deletedMails } = await deleteMailsWhere(eq(mails.id, id), '[delete]');
+    if (deletedMails === 0) return c.json({ error: 'not_found' }, 404);
 
     return c.body(null, 204);
   },
