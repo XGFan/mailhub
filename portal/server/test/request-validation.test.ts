@@ -50,7 +50,7 @@ describe('malformed ids', () => {
     ['GET', '/api/attachments/not-a-uuid'],
     ['DELETE', '/api/block-rules/not-a-uuid'],
   ])('%s %s answers 404 not_found before querying the database', async (method, path) => {
-    const res = await app.request(path, { method });
+    const res = await app.request(path, { method, headers: { 'Sec-Fetch-Site': 'same-origin' } });
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'not_found' });
   });

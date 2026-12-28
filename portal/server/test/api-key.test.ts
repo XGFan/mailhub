@@ -38,7 +38,16 @@ afterAll(async () => {
 describe('API-key gate — disabled (no keys configured)', () => {
   it('passes /api/* through untouched', async () => {
     config.apiKeys = [];
-    expect((await probe()).status).not.toBe(401);
+    expect([401, 403]).not.toContain((await probe({ 'Sec-Fetch-Site': 'same-origin' })).status);
+  });
+
+  it('rejects form-like writes submitted by other sites', async () => {
+    config.apiKeys = [];
+    for (const site of ['cross-site', 'same-site']) {
+      const headers = { 'Sec-Fetch-Site': site, Origin: 'https://other.example' };
+      expect((await probe(headers)).status).toBe(403);
+      expect((await probe({ ...headers, 'Content-Type': 'text/plain' })).status).toBe(403);
+    }
   });
 });
 

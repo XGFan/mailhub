@@ -14,7 +14,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** POST /api/ingest/run — kick an immediate ingest pass (AC14). */
 export async function runIngest(): Promise<void> {
-  await fetch(`${PORTAL_BASE_URL}/api/ingest/run`, { method: 'POST' });
+  // Not a browser: say same-origin like the web UI would, or the CSRF guard refuses it.
+  await fetch(`${PORTAL_BASE_URL}/api/ingest/run`, { method: 'POST', headers: { 'Sec-Fetch-Site': 'same-origin' } });
 }
 
 /** GET /api/mails with arbitrary query params. */

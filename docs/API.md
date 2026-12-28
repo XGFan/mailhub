@@ -81,8 +81,9 @@ curl -H "Authorization: Bearer <key>" https://mail.test4x.com/api/mails
   document is under `/api/*`, so it needs the key too.
 - The web UI itself can store a key client-side (Settings → API key,
   localStorage only) so it keeps working when `API_KEYS` is enforced.
-- When `API_KEYS` is unset (the default), all endpoints behave exactly as
-  before — no key is required.
+- When `API_KEYS` is unset (the default), no key is required. Writes that a
+  browser form could send (no body, or a non-JSON one) must then come from the
+  web UI itself: scripts have to add `Sec-Fetch-Site: same-origin`, or get **403**.
 
 All responses carry these security headers:
 - `Content-Security-Policy: default-src 'self'; img-src 'self' data: https: http:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`

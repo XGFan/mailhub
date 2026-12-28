@@ -30,6 +30,7 @@ import {
 } from '@mailhub/shared';
 import { count, desc, eq, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { csrf } from 'hono/csrf';
 import { describeRoute, openAPIRouteHandler } from 'hono-openapi';
 import { z } from 'zod';
 import { config } from '../config';
@@ -121,6 +122,8 @@ function isValidApiKey(candidate: string, keys: readonly string[]): boolean {
   return valid;
 }
 
+const csrfGuard = csrf();
+
 app.use('/api/*', async (c, next) => {
   // The Worker "new mail" nudge carries its OWN key gate (SIGNAL_KEY) in the
   // handler below, so it is exempt from the global API_KEYS gate: enabling
@@ -128,7 +131,9 @@ app.use('/api/*', async (c, next) => {
   // regardless of that opt-in feature.
   if (c.req.path === '/api/signal') return next();
   const keys = config.apiKeys;
-  if (keys.length === 0) return next();
+  // Without a key, tinyauth's cookie or LAN bypass lets in whatever the user's
+  // browser sends, including forms submitted by other sites.
+  if (keys.length === 0) return csrfGuard(c, next);
   const candidate = extractApiKey(c);
   if (candidate && isValidApiKey(candidate, keys)) return next();
   return c.json({ error: 'unauthorized', message: 'invalid or missing API key' }, 401);
