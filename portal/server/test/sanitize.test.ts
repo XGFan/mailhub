@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { buildCidMap } from '../src/ingest-helpers';
+import { parseRaw } from '../src/parser';
 import { sanitizeMailHtml } from '../src/sanitize';
 
 describe('sanitizeMailHtml', () => {
@@ -72,5 +74,57 @@ describe('sanitizeMailHtml', () => {
     );
     expect(out).not.toContain('evil.example');
     expect(out).not.toContain('url(');
+  });
+
+  it('drops data: and cid: schemes on <a> links while keeping mailto: and https:', () => {
+    const out = sanitizeMailHtml(
+      '<a href="data:text/plain,inert-marker">data-link</a>' +
+        '<a href="cid:inert-cid">cid-link</a>' +
+        '<a href="mailto:user@example.com">mail</a>' +
+        '<a href="https://example.com/ok">ok</a>',
+    );
+    expect(out).not.toContain('data:text/plain');
+    expect(out).not.toContain('cid:inert-cid');
+    expect(out).toContain('data-link');
+    expect(out).toContain('cid-link');
+    expect(out).toContain('href="mailto:user@example.com"');
+    expect(out).toContain('href="https://example.com/ok"');
+  });
+
+  it('still allows data: images while dropping prototype-named cid: references', () => {
+    const dataImg = sanitizeMailHtml('<img src="data:image/png;base64,AAAA" alt="inline">');
+    expect(dataImg).toContain('src="data:image/png;base64,AAAA"');
+
+    for (const key of ['toString', 'constructor', '__proto__']) {
+      const withPlainObj = sanitizeMailHtml(`<img src="cid:${key}" alt="proto">`, {});
+      expect(withPlainObj).not.toMatch(/\bsrc\b/i);
+      expect(withPlainObj).toContain('alt="proto"');
+
+      const withCidMap = sanitizeMailHtml(`<img src="cid:${key}" alt="proto">`, buildCidMap([]));
+      expect(withCidMap).not.toMatch(/\bsrc\b/i);
+      expect(withCidMap).toContain('alt="proto"');
+    }
+  });
+
+  it('sanitizes untrusted MIME HTML through parseRaw + buildCidMap + sanitizeMailHtml', async () => {
+    const rawEml = [
+      'From: sender@example.com',
+      'To: inbox@example.com',
+      'Subject: Sanitizer verification',
+      'MIME-Version: 1.0',
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      '<p>ok</p><a href="data:text/plain,inert-marker">data-link</a><a href="cid:inert-cid">cid-link</a><img src="cid:toString" alt="proto">',
+    ].join('\r\n');
+
+    const parsed = await parseRaw(Buffer.from(rawEml, 'utf8'));
+    const sanitized = sanitizeMailHtml(parsed.htmlRaw ?? '', buildCidMap(parsed.attachments));
+
+    expect(sanitized).toContain('<p>ok</p>');
+    expect(sanitized).not.toContain('href="data:');
+    expect(sanitized).not.toContain('href="cid:');
+    expect(sanitized).not.toMatch(/\bhref=/i);
+    expect(sanitized).not.toMatch(/\bsrc\b/i);
+    expect(sanitized).toContain('alt="proto"');
   });
 });

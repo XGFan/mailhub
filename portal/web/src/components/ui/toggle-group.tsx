@@ -1,14 +1,17 @@
 "use client"
 
 import * as React from "react"
-import { type VariantProps } from "class-variance-authority"
 import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
-import type { toggleVariants } from "@/components/ui/toggle"
+
+type ToggleGroupVariants = {
+  variant?: "default" | "outline" | null
+  size?: "default" | "sm" | "lg" | null
+}
 
 const ToggleGroupContext = React.createContext<
-  VariantProps<typeof toggleVariants> & {
+  ToggleGroupVariants & {
     spacing?: number
   }
 >({
@@ -25,7 +28,7 @@ function ToggleGroup({
   children,
   ...props
 }: React.ComponentProps<typeof ToggleGroupPrimitive.Root> &
-  VariantProps<typeof toggleVariants> & {
+  ToggleGroupVariants & {
     spacing?: number
   }) {
   return (
@@ -55,7 +58,7 @@ function ToggleGroupItem({
   size,
   ...props
 }: React.ComponentProps<typeof ToggleGroupPrimitive.Item> &
-  VariantProps<typeof toggleVariants>) {
+  ToggleGroupVariants) {
   const context = React.useContext(ToggleGroupContext)
 
   return (

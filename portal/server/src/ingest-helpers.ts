@@ -127,7 +127,7 @@ export function isInlineAttachment(a: ParsedAttachment): boolean {
 
 /** Build the cid -> data: URI map from a mail's inline attachments. */
 export function buildCidMap(attachments: ParsedAttachment[]): Record<string, string> {
-  const map: Record<string, string> = {};
+  const map: Record<string, string> = Object.create(null);
   for (const a of attachments) {
     if (a.contentId && isInlineAttachment(a)) {
       map[a.contentId] = `data:${a.mimeType};base64,${a.content.toString('base64')}`;

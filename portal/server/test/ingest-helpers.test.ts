@@ -163,4 +163,34 @@ describe('buildCidMap', () => {
     expect(map['logo@x']).toBe(`data:image/png;base64,${Buffer.from([0xde, 0xad]).toString('base64')}`);
     expect(Object.keys(map)).toHaveLength(1);
   });
+
+  it('uses a null-prototype map so prototype keys are absent and safe to assign', () => {
+    const empty = buildCidMap([]);
+    expect(Object.getPrototypeOf(empty)).toBeNull();
+    expect(empty['toString']).toBeUndefined();
+    expect(empty['constructor']).toBeUndefined();
+
+    const atts: ParsedAttachment[] = [
+      {
+        filename: 'proto.png',
+        mimeType: 'image/png',
+        content: Buffer.from([0x01]),
+        contentId: '__proto__',
+        disposition: 'inline',
+      },
+      {
+        filename: 'ctor.png',
+        mimeType: 'image/png',
+        content: Buffer.from([0x02]),
+        contentId: 'constructor',
+        disposition: 'inline',
+      },
+    ];
+    const map = buildCidMap(atts);
+    expect(Object.getPrototypeOf(map)).toBeNull();
+    expect(Object.hasOwn(map, '__proto__')).toBe(true);
+    expect(Object.hasOwn(map, 'constructor')).toBe(true);
+    expect(map['__proto__']).toBe(`data:image/png;base64,${Buffer.from([0x01]).toString('base64')}`);
+    expect(map['constructor']).toBe(`data:image/png;base64,${Buffer.from([0x02]).toString('base64')}`);
+  });
 });

@@ -1,7 +1,7 @@
-import { stat } from 'node:fs/promises';
+import { stat, unlink } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import type { MailDetail, MailListItem, FavoriteResponse, SpamResponse } from '@mailhub/shared';
-import { eq } from 'drizzle-orm';
+import { eq, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../db/client';
 import { attachments, mails } from '../db/schema';
 
@@ -167,4 +167,53 @@ export async function setMailSpam(id: string, spam: boolean): Promise<SpamRespon
     .where(eq(mails.id, id))
     .returning({ id: mails.id, isSpam: mails.isSpam });
   return updated[0] ?? null;
+}
+
+export interface DeleteMailsResult {
+  deletedMails: number;
+  deletedFiles: number;
+}
+
+async function safeUnlink(p: string | null, logPrefix: string): Promise<boolean> {
+  if (!p) return false;
+  try {
+    await unlink(p);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    console.error(`${logPrefix} failed to unlink ${p}`, err);
+    return false;
+  }
+}
+
+/**
+ * Delete all mails matching `where` along with their cascaded attachment rows
+ * and on-disk raw/attachment files. Attachment paths are collected before
+ * deleting from `mails` because `attachments.mailId` cascades on delete.
+ */
+export async function deleteMailsWhere(
+  where: SQL,
+  logPrefix: string,
+): Promise<DeleteMailsResult> {
+  const matched = await db
+    .select({ id: mails.id, rawPath: mails.rawPath })
+    .from(mails)
+    .where(where);
+  if (matched.length === 0) return { deletedMails: 0, deletedFiles: 0 };
+
+  const ids = matched.map((m) => m.id);
+
+  // Gather attachment file paths BEFORE deleting rows (the delete cascades).
+  const atts = await db
+    .select({ storagePath: attachments.storagePath })
+    .from(attachments)
+    .where(inArray(attachments.mailId, ids));
+
+  await db.delete(mails).where(inArray(mails.id, ids));
+
+  let deletedFiles = 0;
+  for (const a of atts) if (await safeUnlink(a.storagePath, logPrefix)) deletedFiles++;
+  for (const m of matched) if (await safeUnlink(m.rawPath, logPrefix)) deletedFiles++;
+
+  return { deletedMails: matched.length, deletedFiles };
 }
