@@ -8,8 +8,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { readFile, unlink } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getConnInfo } from '@hono/node-server/conninfo';
 import {
   type BlockRule,
   BlockRuleSchema,
@@ -29,7 +31,7 @@ import {
   SpamResponseSchema,
 } from '@mailhub/shared';
 import { count, desc, eq, ne, sql } from 'drizzle-orm';
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { csrf } from 'hono/csrf';
 import { describeRoute, openAPIRouteHandler } from 'hono-openapi';
 import { z } from 'zod';
@@ -147,8 +149,50 @@ const ingestLimiter = createRateLimiter(3, 0.2);
 // Star / spam toggles + deletes are single-user actions; keep a generous bucket.
 const mutationLimiter = createRateLimiter(30, 10);
 
-function clientKey(c: { req: { header: (n: string) => string | undefined } }): string {
-  return c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+const MAX_CLIENT_KEY_LEN = 64;
+
+/**
+ * Derive a rate-limit key from the direct peer socket IP (via `@hono/node-server`
+ * conninfo, falling back to `'local'` in socketless unit tests). `X-Forwarded-For`
+ * is ignored unless `TRUSTED_PROXY_HOPS` is explicitly configured to a positive
+ * integer, in which case the entry `hops` positions from the right is validated
+ * as an IP address and length-capped.
+ */
+export function clientKey(c: Context): string {
+  let peerIp = 'local';
+  try {
+    // getConnInfo throws when c.env.incoming is absent (e.g. Hono app.request() in unit tests).
+    const addr = getConnInfo(c).remote.address?.trim();
+    if (addr) peerIp = addr.slice(0, MAX_CLIENT_KEY_LEN).toLowerCase();
+  } catch {
+    peerIp = 'local';
+  }
+
+  const hops = config.trustedProxyHops;
+  if (!Number.isInteger(hops) || hops < 1) return peerIp;
+
+  const xff = c.req.header('x-forwarded-for');
+  if (!xff) return peerIp;
+
+  // Walk `hops` comma-separated entries from the right without splitting the whole
+  // header (avoids O(n) array allocations on oversized spoofed headers).
+  let end = xff.length;
+  let start = 0;
+  for (let i = 0; i < hops; i++) {
+    // String.lastIndexOf clamps negative fromIndex to 0, so guard end === 0 explicitly.
+    const comma = end === 0 ? -1 : xff.lastIndexOf(',', end - 1);
+    start = comma + 1;
+    if (i < hops - 1) {
+      if (comma === -1) return peerIp; // fewer entries than trustedProxyHops
+      end = comma;
+    }
+  }
+
+  const candidate = xff.slice(start, end).trim();
+  if (candidate.length > 0 && candidate.length <= MAX_CLIENT_KEY_LEN && isIP(candidate) !== 0) {
+    return candidate.toLowerCase();
+  }
+  return peerIp;
 }
 
 // ---------------------------------------------------------------------------

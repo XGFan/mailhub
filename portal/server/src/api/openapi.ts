@@ -122,7 +122,7 @@ function overview(): string {
     '- IDs are UUIDs; timestamps are ISO 8601 strings in UTC.',
     '- Errors are JSON `{ "error": "<code>", "message"?: "<text>" }`, except that a download',
     '  whose file is gone 404s as plain text and a rate-limited runIngest returns its status body.',
-    '- Rate limits are per-client token buckets (client = first `X-Forwarded-For` hop).',
+    '- Rate limits are per-client token buckets (keyed by peer IP, or the configured trusted `X-Forwarded-For` hop).',
     '  On 429, wait about a second and retry.',
     '- Mail is deleted automatically `RETENTION_DAYS` (default 7) days after it is',
     '  received, unless it is starred.',

@@ -21,19 +21,73 @@ export const securityHeaders: MiddlewareHandler = async (c, next) => {
   c.header('Referrer-Policy', 'no-referrer');
 };
 
-export function createRateLimiter(capacity: number, refillPerSec: number) {
+export interface RateLimiterOptions {
+  /** Maximum number of distinct keys retained in memory. Default: 1024. */
+  maxBuckets?: number;
+  /**
+   * Idle time (ms) after which a bucket is pruned. Defaults to the full-refill
+   * duration (`ceil(capacity / refillPerSec) * 1000`), when a bucket is already
+   * back at full capacity.
+   */
+  staleTtlMs?: number;
+}
+
+export interface RateLimiter {
+  (key: string): boolean;
+  readonly size: number;
+}
+
+export function createRateLimiter(
+  capacity: number,
+  refillPerSec: number,
+  options?: RateLimiterOptions,
+): RateLimiter {
+  const maxBuckets = Math.max(1, Math.floor(options?.maxBuckets ?? 1024));
+  const defaultStaleTtlMs =
+    refillPerSec > 0 ? Math.ceil((capacity / refillPerSec) * 1000) : 60_000;
+  const staleTtlMs = Math.max(0, options?.staleTtlMs ?? defaultStaleTtlMs);
   const buckets = new Map<string, { tokens: number; last: number }>();
-  return (key: string): boolean => {
+
+  const allow = ((key: string): boolean => {
     const now = Date.now();
+
+    // Map insertion order tracks recency (every hit re-inserts at the tail),
+    // so stale entries sit at the front and can be pruned in O(1) amortized.
+    for (const [oldKey, oldBucket] of buckets) {
+      if (now - oldBucket.last >= staleTtlMs) {
+        buckets.delete(oldKey);
+      } else {
+        break;
+      }
+    }
+
     let b = buckets.get(key);
-    if (!b) {
+    if (b) {
+      // Refresh LRU position before updating tokens.
+      buckets.delete(key);
+      buckets.set(key, b);
+      b.tokens = Math.min(capacity, b.tokens + (Math.max(0, now - b.last) / 1000) * refillPerSec);
+      b.last = now;
+    } else {
+      // Evict least-recently-used entries so buckets.size never exceeds maxBuckets.
+      while (buckets.size >= maxBuckets) {
+        const oldestKey = buckets.keys().next().value;
+        if (oldestKey === undefined) break;
+        buckets.delete(oldestKey);
+      }
       b = { tokens: capacity, last: now };
       buckets.set(key, b);
     }
-    b.tokens = Math.min(capacity, b.tokens + ((now - b.last) / 1000) * refillPerSec);
-    b.last = now;
+
     if (b.tokens < 1) return false;
     b.tokens -= 1;
     return true;
-  };
+  }) as RateLimiter;
+
+  Object.defineProperty(allow, 'size', {
+    get: () => buckets.size,
+    enumerable: true,
+  });
+
+  return allow;
 }

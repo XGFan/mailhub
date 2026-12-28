@@ -43,6 +43,13 @@ export interface Config {
    * `apiKeys`. Read from `SIGNAL_KEY`.
    */
   signalKey: string;
+  /**
+   * Number of trusted reverse-proxy hops in front of the portal that append to
+   * `X-Forwarded-For`. Default 0 means `X-Forwarded-For` is ignored and rate
+   * limiting keys off the direct peer socket IP. Only positive integers (>= 1)
+   * enable right-to-left `X-Forwarded-For` extraction.
+   */
+  trustedProxyHops: number;
 }
 
 function num(name: string, fallback: number): number {
@@ -50,6 +57,13 @@ function num(name: string, fallback: number): number {
   if (raw === undefined || raw === '') return fallback;
   const parsed = Number(raw);
   return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function posIntOrZero(name: string): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return 0;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 0;
 }
 
 function str(name: string, fallback = ''): string {
@@ -82,6 +96,7 @@ export const config: Config = {
   apiKeys: arr('API_KEYS'),
   publicUrl: str('PUBLIC_URL', 'http://localhost:8788'),
   signalKey: str('SIGNAL_KEY'),
+  trustedProxyHops: posIntOrZero('TRUSTED_PROXY_HOPS'),
 };
 
 // Guard against a silently-open misconfiguration: if API_KEYS carries something
