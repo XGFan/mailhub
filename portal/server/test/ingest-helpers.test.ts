@@ -115,6 +115,11 @@ describe('buildSnippet', () => {
     expect(buildSnippet(null, '<div>1 < 2</div><div>3 > 2</div>', 140)).toBe('1 < 2 3 > 2');
   });
 
+  it('accepts whitespace inside a closing </style > or </script\n>', () => {
+    expect(buildSnippet(null, '<style>.x{}</style ><p>Invoice ready</p>')).toBe('Invoice ready');
+    expect(buildSnippet(null, '<script>alert(1)</SCRIPT\n\t><p>Invoice ready</p>')).toBe('Invoice ready');
+  });
+
   it('drops unclosed <style>/<script> blocks without leaking inner text', () => {
     expect(buildSnippet(null, '<p>Before</p><style>.a{color:red} leaked', 140)).toBe('Before');
     expect(buildSnippet(null, '<p>Before</p><SCRIPT>alert(1)', 140)).toBe('Before');
@@ -124,6 +129,7 @@ describe('buildSnippet', () => {
     const cases: Array<[string, string]> = [
       ['<style>'.repeat(40_000) + 'hello', ''],
       ['<style '.repeat(40_000), ''],
+      ['<style>' + '</style '.repeat(40_000), ''],
       ['<'.repeat(200_000), '<'.repeat(140)],
     ];
 

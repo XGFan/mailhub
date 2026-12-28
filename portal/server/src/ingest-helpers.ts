@@ -113,7 +113,7 @@ export function buildSnippet(
     // input once instead of re-scanning to EOF from every subsequent `<`
     // (quadratic backtracking on crafted HTML).
     source = htmlRaw
-      .replace(/<(script|style)\b[^>]*(?:>[\s\S]*?(?:<\/\1>|$)|$)/gi, ' ')
+      .replace(/<(script|style)\b[^>]*(?:>[\s\S]*?(?:<\/\1\s*>|$)|$)/gi, ' ')
       .replace(/<[a-z\/!?][^>]*(?:>|$)/gi, ' ');
   }
   const collapsed = source.replace(/\s+/g, ' ').trim();
