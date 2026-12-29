@@ -73,6 +73,14 @@ export const ID_PARAMETER: Parameters = [
 export const UNAUTHORIZED = {
   401: errorResponse('The request carries no valid API key (unauthorized).'),
 };
+/** The csrf() guard on `/api/*` writes, active only without API_KEYS. */
+export const FORBIDDEN = {
+  403: {
+    description:
+      'Only when the server sets no API_KEYS: a write without a JSON Content-Type that does not come from the web UI itself (plain text). Scripts add `Sec-Fetch-Site: same-origin`.',
+    content: { 'text/plain': { schema: { type: 'string' } } },
+  },
+} as const;
 export const NOT_FOUND = { 404: errorResponse('No such id (not_found).') };
 export const RATE_LIMITED = { 429: errorResponse('Rate limited (rate_limited); retry shortly.') };
 export const BAD_BODY = {
@@ -121,7 +129,10 @@ function overview(): string {
     '## Conventions',
     '- IDs are UUIDs; timestamps are ISO 8601 strings in UTC.',
     '- Errors are JSON `{ "error": "<code>", "message"?: "<text>" }`, except that a download',
-    '  whose file is gone 404s as plain text and a rate-limited runIngest returns its status body.',
+    '  whose file is gone 404s as plain text, a write refused with 403 is plain text and a',
+    '  rate-limited runIngest returns its status body.',
+    '- Without `API_KEYS`, writes that a browser form could send (no body, or a non-JSON one)',
+    '  must come from the web UI itself: scripts add `Sec-Fetch-Site: same-origin`, or get 403.',
     '- Rate limits are per-client token buckets (client = first `X-Forwarded-For` hop).',
     '  On 429, wait about a second and retry.',
     '- Mail is deleted automatically `RETENTION_DAYS` (default 7) days after it is',
@@ -135,7 +146,8 @@ function overview(): string {
     '  `GET ' + base + '/mails?q=<address>&field=to`, then `GET ' + base + '/mails/{id}`',
     '  and read `textBody` (or `htmlSanitized` when it is null).',
     '- New mail normally appears within seconds. If it has not, call',
-    '  `POST ' + base + '/ingest/run`, wait a few seconds and list again.',
+    '  `POST ' + base + '/ingest/run` (from a script, with `Sec-Fetch-Site: same-origin`),',
+    '  wait a few seconds and list again.',
   ].join('\n');
 }
 

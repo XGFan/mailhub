@@ -43,6 +43,7 @@ import {
   BAD_BODY,
   DOWNLOAD_RESPONSES,
   errorResponse,
+  FORBIDDEN,
   HealthSchema,
   ID_PARAMETER,
   jsonBody,
@@ -371,6 +372,7 @@ api.put(
       200: jsonResponse('The new state.', FavoriteResponseSchema),
       ...BAD_BODY,
       ...UNAUTHORIZED,
+      ...FORBIDDEN,
       ...NOT_FOUND,
       ...RATE_LIMITED,
     },
@@ -412,6 +414,7 @@ api.put(
       200: jsonResponse('The new state.', SpamResponseSchema),
       ...BAD_BODY,
       ...UNAUTHORIZED,
+      ...FORBIDDEN,
       ...NOT_FOUND,
       ...RATE_LIMITED,
     },
@@ -449,6 +452,7 @@ api.delete(
     responses: {
       204: { description: 'Deleted.' },
       ...UNAUTHORIZED,
+      ...FORBIDDEN,
       ...NOT_FOUND,
       ...RATE_LIMITED,
     },
@@ -478,6 +482,7 @@ api.post(
     responses: {
       200: jsonResponse('A pass started, or one was already running.', IngestRunResponseSchema),
       ...UNAUTHORIZED,
+      ...FORBIDDEN,
       429: jsonResponse('Rate limited; nothing was started.', IngestRunResponseSchema),
     },
   }),
@@ -566,6 +571,7 @@ api.put(
       200: jsonResponse('The saved settings.', PortalSettingsSchema),
       ...BAD_BODY,
       ...UNAUTHORIZED,
+      ...FORBIDDEN,
     },
   }),
   async (c) => {
@@ -636,6 +642,7 @@ api.post(
         'The body is not JSON (invalid_json), has missing or wrongly typed fields or allows a recipient (invalid_body), or value is not a valid address or domain (invalid_body, message "invalid rule value").',
       ),
       ...UNAUTHORIZED,
+      ...FORBIDDEN,
       409: errorResponse('The same rule already exists (duplicate_rule).'),
       ...RATE_LIMITED,
     },
@@ -685,6 +692,7 @@ api.delete(
     responses: {
       204: { description: 'Removed.' },
       ...UNAUTHORIZED,
+      ...FORBIDDEN,
       ...NOT_FOUND,
       ...RATE_LIMITED,
     },

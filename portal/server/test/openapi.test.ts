@@ -52,3 +52,24 @@ it('keeps the internal web document separate', async () => {
   expect(spec.paths['/api/settings']).toBeDefined();
   expect(spec.paths['/v1/mails']).toBeUndefined();
 });
+
+it('documents the plain-text 403 on every write behind the csrf guard', async () => {
+  const keys = config.apiKeys;
+  config.apiKeys = [];
+  try {
+    const { paths } = await (await app.request('/api/openapi.json')).json();
+    for (const [path, operations] of Object.entries<Record<string, { responses: object }>>(paths)) {
+      for (const [method, { responses }] of Object.entries(operations)) {
+        const res = method === 'get' ? null : await app.request(path, { method: method.toUpperCase() });
+        if (res?.status === 403) {
+          expect(res.headers.get('Content-Type')).toMatch(/^text\/plain/);
+          expect(responses, path).toHaveProperty(['403', 'content', 'text/plain']);
+        } else {
+          expect(responses, path).not.toHaveProperty('403');
+        }
+      }
+    }
+  } finally {
+    config.apiKeys = keys;
+  }
+});
