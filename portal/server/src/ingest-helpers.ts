@@ -125,13 +125,48 @@ export function isInlineAttachment(a: ParsedAttachment): boolean {
   return a.disposition === 'inline' || (a.contentId != null && a.disposition == null);
 }
 
-/** Build the cid -> data: URI map from a mail's inline attachments. */
-export function buildCidMap(attachments: ParsedAttachment[]): Record<string, string> {
+/** Default max raw byte size of a single inline attachment eligible for cid: data-URI inlining (1 MiB). */
+export const DEFAULT_MAX_CID_ATTACHMENT_BYTES = 1 * 1024 * 1024;
+
+/** Default max total data: URI bytes across all entries in a single message's cid map (4 MiB). */
+export const DEFAULT_MAX_CID_MAP_BYTES = 4 * 1024 * 1024;
+
+export interface BuildCidMapOptions {
+  /** Max raw byte length of a single inline attachment (default 1 MiB). */
+  maxAttachmentBytes?: number;
+  /** Max cumulative data: URI byte length across the map (default 4 MiB). */
+  maxTotalBytes?: number;
+}
+
+/**
+ * Build the cid -> data: URI map from a mail's inline attachments.
+ * Oversized inline parts are skipped (before base64 encoding) so they don't
+ * bloat memory; the raw attachment itself stays in `attachments` and is still
+ * persisted to disk for download.
+ */
+export function buildCidMap(
+  attachments: ParsedAttachment[],
+  options?: BuildCidMapOptions,
+): Record<string, string> {
+  const maxAttachmentBytes = options?.maxAttachmentBytes ?? DEFAULT_MAX_CID_ATTACHMENT_BYTES;
+  const maxTotalBytes = options?.maxTotalBytes ?? DEFAULT_MAX_CID_MAP_BYTES;
   const map: Record<string, string> = Object.create(null);
+  let totalBytes = 0;
+
   for (const a of attachments) {
-    if (a.contentId && isInlineAttachment(a)) {
-      map[a.contentId] = `data:${a.mimeType};base64,${a.content.toString('base64')}`;
-    }
+    if (!a.contentId || !isInlineAttachment(a)) continue;
+    if (a.content.length > maxAttachmentBytes) continue;
+
+    const prefix = `data:${a.mimeType};base64,`;
+    const base64Len = Math.ceil(a.content.length / 3) * 4;
+    const uriBytes = Buffer.byteLength(prefix, 'utf8') + base64Len;
+    const prevBytes = Object.hasOwn(map, a.contentId)
+      ? Buffer.byteLength(map[a.contentId], 'utf8')
+      : 0;
+    if (totalBytes - prevBytes + uriBytes > maxTotalBytes) continue;
+
+    map[a.contentId] = `${prefix}${a.content.toString('base64')}`;
+    totalBytes = totalBytes - prevBytes + uriBytes;
   }
   return map;
 }

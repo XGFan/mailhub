@@ -36,9 +36,14 @@ function tsxExecArgv(): string[] {
   return ['--import', preload];
 }
 
+/** Parsed mail returned by the isolated worker, including sanitized HTML. */
+export interface IsolatedParsedMail extends ParsedMail {
+  htmlSanitized: string | null;
+}
+
 interface WorkerReply {
   ok: boolean;
-  mail?: ParsedMail;
+  mail?: IsolatedParsedMail;
   error?: string;
 }
 
@@ -52,7 +57,7 @@ function reviveBuffer(content: unknown): Buffer {
 }
 
 /** Structured-clone turns the worker's Buffers into Uint8Arrays; revive them. */
-function reviveMail(mail: ParsedMail): ParsedMail {
+function reviveMail(mail: IsolatedParsedMail): IsolatedParsedMail {
   const attachments: ParsedAttachment[] = mail.attachments.map((a) => ({
     ...a,
     content: reviveBuffer(a.content),
@@ -60,12 +65,12 @@ function reviveMail(mail: ParsedMail): ParsedMail {
   return { ...mail, attachments };
 }
 
-/** Parse `buf` in an isolated worker, rejecting on timeout or memory exhaustion. */
+/** Parse and sanitize `buf` in an isolated worker, rejecting on timeout or memory exhaustion. */
 export function parseInIsolation(
   buf: Buffer,
   timeoutMs: number,
   resourceLimits: ResourceLimits = PARSE_WORKER_RESOURCE_LIMITS,
-): Promise<ParsedMail> {
+): Promise<IsolatedParsedMail> {
   return new Promise((resolve, reject) => {
     // Copy out of the (possibly pooled) Buffer into a standalone ArrayBuffer
     // we can transfer to the worker.

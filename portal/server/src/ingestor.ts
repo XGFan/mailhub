@@ -1,8 +1,8 @@
 /**
  * Singleton ingestor (plan §5.3). Each pass: paginated LIST of `inbox/`, then
- * per object — dedupe on r2_key, enforce the size cap, parse in an isolated
- * worker, write attachment bytes + raw .eml under ATTACHMENT_DIR, sanitize the
- * HTML, and INSERT ... ON CONFLICT (r2_key) DO NOTHING (AC8/C1). On a successful
+ * per object — dedupe on r2_key, enforce the size cap, parse & sanitize HTML
+ * in an isolated worker, write attachment bytes + raw .eml under
+ * ATTACHMENT_DIR, and INSERT ... ON CONFLICT (r2_key) DO NOTHING (AC8/C1). On a successful
  * commit the object is deleted; a parse/size failure moves it to `dead/` so it
  * can't poison the loop (H4). `startPolling` schedules passes with exponential
  * backoff + jitter on consecutive infra errors (M10) and never throws.
@@ -14,7 +14,6 @@ import { config } from './config';
 import { db } from './db/client';
 import { attachments, blockRules, mails } from './db/schema';
 import {
-  buildCidMap,
   buildSnippet,
   isInlineAttachment,
   isSpamFromAuth,
@@ -28,7 +27,6 @@ import {
 } from './ingest-helpers';
 import { parseInIsolation } from './parse-isolation';
 import { copyToDead, deleteObject, getObject, listInbox, type InboxObject } from './r2';
-import { sanitizeMailHtml } from './sanitize';
 
 /** Hard cap on how long a single message may parse before we give up (sec-M2). */
 const PARSE_TIMEOUT_MS = 15_000;
@@ -168,8 +166,7 @@ async function processObject(
   const receivedAt = receivedAtFromKey(obj.key);
   const snippet = buildSnippet(parsed.textBody, parsed.htmlRaw);
   const hasAttachments = parsed.attachments.some((a) => !isInlineAttachment(a));
-  const cidMap = buildCidMap(parsed.attachments);
-  const htmlSanitized = parsed.htmlRaw ? sanitizeMailHtml(parsed.htmlRaw, cidMap) : null;
+  const htmlSanitized = parsed.htmlSanitized;
 
   // 6. Insert the mail row, gated on r2_key. If another pass won the race the
   //    conflict returns no rows and we just delete the object.

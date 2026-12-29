@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { buildCidMap } from '../src/ingest-helpers';
 import { parseRaw } from '../src/parser';
-import { sanitizeMailHtml } from '../src/sanitize';
+import {
+  DEFAULT_MAX_CID_EXPANSION_BYTES,
+  sanitizeMailHtml,
+} from '../src/sanitize';
 
 describe('sanitizeMailHtml', () => {
   it('drops <script> tags and their content', () => {
@@ -126,5 +129,42 @@ describe('sanitizeMailHtml', () => {
     expect(sanitized).not.toMatch(/\bhref=/i);
     expect(sanitized).not.toMatch(/\bsrc\b/i);
     expect(sanitized).toContain('alt="proto"');
+  });
+
+  it('bounds repeated cid: image expansion under DEFAULT_MAX_CID_EXPANSION_BYTES', () => {
+    const inlineBytes = Buffer.alloc(64 * 1024, 0x41);
+    const cidMap = buildCidMap([
+      {
+        filename: 'm.png',
+        mimeType: 'image/png',
+        content: inlineBytes,
+        contentId: 'm',
+        disposition: 'inline',
+      },
+    ]);
+    const html = '<img src="cid:m" alt="tile">'.repeat(200);
+    const out = sanitizeMailHtml(html, cidMap);
+
+    // Output stays strictly bounded instead of amplifying to ~17.5 MiB.
+    expect(Buffer.byteLength(out, 'utf8')).toBeLessThanOrEqual(
+      DEFAULT_MAX_CID_EXPANSION_BYTES + 16 * 1024,
+    );
+    // Earlier occurrences still inline the data: URI; excess occurrences drop src.
+    expect(out).toContain(cidMap.m);
+    expect(out).not.toContain('cid:m');
+    expect(out).toContain('<img alt="tile" />');
+  });
+
+  it('enforces maxCidSubstitutions while preserving small reused icons within budget', () => {
+    const smallUri = 'data:image/png;base64,AAAA';
+    const html = '<img src="cid:icon" alt="i">'.repeat(5);
+
+    const withinBudget = sanitizeMailHtml(html, { icon: smallUri }, { maxCidSubstitutions: 10 });
+    expect(withinBudget.match(/data:image\/png;base64,AAAA/g)).toHaveLength(5);
+
+    const capped = sanitizeMailHtml(html, { icon: smallUri }, { maxCidSubstitutions: 2 });
+    expect(capped.match(/data:image\/png;base64,AAAA/g)).toHaveLength(2);
+    expect(capped).not.toContain('cid:icon');
+    expect(capped.match(/<img alt="i" \/>/g)).toHaveLength(3);
   });
 });

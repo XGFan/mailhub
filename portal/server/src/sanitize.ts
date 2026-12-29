@@ -27,6 +27,19 @@ import sanitizeHtml from 'sanitize-html';
 /** Map of Content-ID (no angle brackets) -> `data:` URI for inline images. */
 export type CidMap = Record<string, string>;
 
+/** Default max cumulative bytes of `data:` URIs expanded from `cid:` refs per message (4 MiB). */
+export const DEFAULT_MAX_CID_EXPANSION_BYTES = 4 * 1024 * 1024;
+
+/** Default max number of `cid:` image substitutions per message. */
+export const DEFAULT_MAX_CID_SUBSTITUTIONS = 200;
+
+export interface SanitizeMailHtmlOptions {
+  /** Max cumulative bytes of expanded `cid:` data: URIs (default 4 MiB). */
+  maxCidBytes?: number;
+  /** Max count of `cid:` image substitutions (default 200). */
+  maxCidSubstitutions?: number;
+}
+
 const ALLOWED_TAGS = [
   'a', 'abbr', 'address', 'article', 'aside', 'b', 'bdi', 'bdo', 'blockquote',
   'br', 'caption', 'cite', 'code', 'col', 'colgroup', 'data', 'dd', 'del',
@@ -41,8 +54,20 @@ const ALLOWED_TAGS = [
 /**
  * Sanitize a mail HTML body. `inlineCidMap` supplies the `data:` URIs that
  * `cid:` image references resolve to (built from the mail's inline attachments).
+ * Cumulative `cid:` expansion is bounded by `maxCidBytes` and
+ * `maxCidSubstitutions`; tags beyond the budget have their `src` dropped so
+ * repeated `cid:` references cannot amplify memory.
  */
-export function sanitizeMailHtml(html: string, inlineCidMap: CidMap = {}): string {
+export function sanitizeMailHtml(
+  html: string,
+  inlineCidMap: CidMap = {},
+  options?: SanitizeMailHtmlOptions,
+): string {
+  const maxCidBytes = options?.maxCidBytes ?? DEFAULT_MAX_CID_EXPANSION_BYTES;
+  const maxCidSubstitutions = options?.maxCidSubstitutions ?? DEFAULT_MAX_CID_SUBSTITUTIONS;
+  let expandedCidBytes = 0;
+  let cidSubstitutions = 0;
+
   return sanitizeHtml(html, {
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: {
@@ -73,14 +98,22 @@ export function sanitizeMailHtml(html: string, inlineCidMap: CidMap = {}): strin
       img: (tagName, attribs) => {
         const src = (attribs.src ?? '').trim();
         const lower = src.toLowerCase();
-        // Inline cid: -> data: URI from the mail's inline parts.
+        // Inline cid: -> data: URI from the mail's inline parts (budget-bounded).
         if (lower.startsWith('cid:')) {
           const cid = src.slice(4).replace(/^<|>$/g, '');
           const dataUri = Object.hasOwn(inlineCidMap, cid) ? inlineCidMap[cid] : undefined;
           if (typeof dataUri === 'string' && dataUri.length > 0) {
-            return { tagName, attribs: { ...attribs, src: dataUri } };
+            const uriBytes = Buffer.byteLength(dataUri, 'utf8');
+            if (
+              cidSubstitutions < maxCidSubstitutions &&
+              expandedCidBytes + uriBytes <= maxCidBytes
+            ) {
+              cidSubstitutions++;
+              expandedCidBytes += uriBytes;
+              return { tagName, attribs: { ...attribs, src: dataUri } };
+            }
           }
-          // Unknown cid — drop the src so nothing loads.
+          // Unknown cid or expansion budget exceeded — drop the src so nothing loads.
           const { src: _drop, ...rest } = attribs;
           return { tagName, attribs: rest };
         }
