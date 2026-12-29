@@ -34,7 +34,7 @@ import { csrf } from 'hono/csrf';
 import { describeRoute, openAPIRouteHandler } from 'hono-openapi';
 import { z } from 'zod';
 import { config } from '../config';
-import { db, pool } from '../db/client';
+import { db } from '../db/client';
 import { blockRules, mails, settings } from '../db/schema';
 import { isValidBlockValue, normalizeBlockValue } from '../ingest-helpers';
 import { isIngestRunning, runIngestPass } from '../ingestor';
@@ -783,6 +783,3 @@ if (DIST_EXISTS) {
     });
   });
 }
-
-// Ensure the pool is referenced for lifecycle tooling / graceful shutdown.
-export { pool };

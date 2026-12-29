@@ -232,7 +232,6 @@ async function processObject(
   return true;
 }
 
-let backoffTimer: NodeJS.Timeout | null = null;
 let consecutiveErrors = 0;
 
 /**
@@ -271,16 +270,8 @@ export function startPolling(): void {
       consecutiveErrors++;
       console.error(`[ingest] pass error #${consecutiveErrors}`, err);
     } finally {
-      backoffTimer = setTimeout(tick, nextDelay());
+      setTimeout(tick, nextDelay());
     }
   };
-  backoffTimer = setTimeout(tick, INITIAL_PASS_DELAY_MS);
-}
-
-/** Stop the polling loop (tests / graceful shutdown). */
-export function stopPolling(): void {
-  if (backoffTimer) {
-    clearTimeout(backoffTimer);
-    backoffTimer = null;
-  }
+  setTimeout(tick, INITIAL_PASS_DELAY_MS);
 }
