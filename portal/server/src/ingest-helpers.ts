@@ -210,32 +210,42 @@ export function normalizeBlockValue(value: string): string {
   return value.trim().toLowerCase();
 }
 
-/** A plausible bare domain: dotted, no `@`, sane charset, no leading/trailing/`..`. */
+/** RFC 1035 / RFC 5321 length limits for domains and email addresses. */
+const MAX_DOMAIN_LENGTH = 253;
+const MAX_DOMAIN_LABEL_LENGTH = 63;
+const MAX_LOCAL_PART_LENGTH = 64;
+const MAX_ADDRESS_LENGTH = 320;
+
+/** A plausible bare domain: dotted, RFC 1035 length bounds, no `@`, sane charset, no leading/trailing/`..`. */
 function isPlausibleDomain(domain: string): boolean {
   return (
     domain.length > 0 &&
+    domain.length <= MAX_DOMAIN_LENGTH &&
     domain.includes('.') &&
     /^[a-z0-9.-]+$/.test(domain) &&
     !domain.startsWith('.') &&
     !domain.endsWith('.') &&
-    !domain.includes('..')
+    !domain.includes('..') &&
+    domain.split('.').every((label) => label.length <= MAX_DOMAIN_LABEL_LENGTH)
   );
 }
 
 /**
  * Validate an already-normalized (trimmed + lowercased) block-rule value for its
- * type. `address` and `recipient` need a single `@` with a non-empty local part and a plausible
- * domain; `domain` needs a bare plausible domain (no `@`). Rejects any internal
- * whitespace. Returns false for an unknown rule type.
+ * type. `address` and `recipient` need a single `@` with a non-empty local part
+ * (<= 64 chars), a plausible domain (<= 253 chars, labels <= 63 chars), and total
+ * length <= 320 chars; `domain` needs a bare plausible domain (no `@`). Rejects
+ * any internal whitespace. Returns false for an unknown rule type.
  */
 export function isValidBlockValue(ruleType: string, value: string): boolean {
   if (!value || /\s/.test(value)) return false;
   if (ruleType === 'address' || ruleType === 'recipient') {
+    if (value.length > MAX_ADDRESS_LENGTH) return false;
     const at = value.indexOf('@');
     if (at === -1 || at !== value.lastIndexOf('@')) return false;
     const local = value.slice(0, at);
     const domain = value.slice(at + 1);
-    return local.length > 0 && isPlausibleDomain(domain);
+    return local.length > 0 && local.length <= MAX_LOCAL_PART_LENGTH && isPlausibleDomain(domain);
   }
   if (ruleType === 'domain') {
     return !value.includes('@') && isPlausibleDomain(value);

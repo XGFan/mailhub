@@ -30,6 +30,7 @@ import {
 } from '@mailhub/shared';
 import { count, desc, eq, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { csrf } from 'hono/csrf';
 import { describeRoute, openAPIRouteHandler } from 'hono-openapi';
 import { z } from 'zod';
@@ -50,6 +51,7 @@ import {
   jsonResponse,
   NOT_FOUND,
   openApiOptions,
+  PAYLOAD_TOO_LARGE,
   queryParameters,
   RATE_LIMIT_NOTE,
   RATE_LIMITED,
@@ -64,7 +66,7 @@ import {
   searchQueryDoc,
 } from './search';
 
-import { createRateLimiter, securityHeaders } from './middleware';
+import { createRateLimiter, MAX_JSON_BODY_BYTES, securityHeaders } from './middleware';
 import {
   LIST_COLUMNS,
   toListItem,
@@ -146,6 +148,16 @@ app.use('/api/*', async (c, next) => {
   if (candidate && isValidApiKey(candidate, keys)) return next();
   return c.json({ error: 'unauthorized', message: 'invalid or missing API key' }, 401);
 });
+
+// Reject oversized request bodies before any route parses JSON (GET downloads
+// and empty-body POST /api/signal nudges have no body and pass through).
+app.use(
+  '/api/*',
+  bodyLimit({
+    maxSize: MAX_JSON_BODY_BYTES,
+    onError: (c) => c.json({ error: 'payload_too_large' }, 413),
+  }),
+);
 
 // ---------------------------------------------------------------------------
 // In-memory token-bucket rate limiting (single-user; keyed by client hint).
@@ -374,6 +386,7 @@ api.put(
       ...UNAUTHORIZED,
       ...FORBIDDEN,
       ...NOT_FOUND,
+      ...PAYLOAD_TOO_LARGE,
       ...RATE_LIMITED,
     },
   }),
@@ -416,6 +429,7 @@ api.put(
       ...UNAUTHORIZED,
       ...FORBIDDEN,
       ...NOT_FOUND,
+      ...PAYLOAD_TOO_LARGE,
       ...RATE_LIMITED,
     },
   }),
@@ -572,6 +586,7 @@ api.put(
       ...BAD_BODY,
       ...UNAUTHORIZED,
       ...FORBIDDEN,
+      ...PAYLOAD_TOO_LARGE,
     },
   }),
   async (c) => {
@@ -644,6 +659,7 @@ api.post(
       ...UNAUTHORIZED,
       ...FORBIDDEN,
       409: errorResponse('The same rule already exists (duplicate_rule).'),
+      ...PAYLOAD_TOO_LARGE,
       ...RATE_LIMITED,
     },
   }),

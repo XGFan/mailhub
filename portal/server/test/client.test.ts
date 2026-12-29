@@ -113,6 +113,17 @@ it('distinguishes malformed JSON from invalid fields', async () => {
   await error(await put('{}'), 422, 'invalid_request');
 });
 
+it('rejects oversized JSON bodies with 413 payload_too_large before parsing', async () => {
+  const pad2MiB = 'a'.repeat(2 * 1024 * 1024);
+  const res = await client.request(favorite, {
+    headers,
+    method: 'PUT',
+    body: JSON.stringify({ favorite: 'not-a-bool', pad: pad2MiB }),
+  });
+  await error(res, 413, 'payload_too_large');
+  expect(res.status).toBe(413);
+});
+
 it.each([['GET', '/v1/mails?limit=0'], ['PUT', favorite]])('limits bursts on %s', async (method, path) => {
   vi.spyOn(Date, 'now').mockReturnValue(0);
   try {

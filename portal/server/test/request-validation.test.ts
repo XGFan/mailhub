@@ -38,6 +38,29 @@ describe('JSON body validation', () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'invalid_json' });
   });
+
+  it.each([
+    ['PUT', `/api/mails/${MAIL_ID}/favorite`, { favorite: 'not-a-bool' }],
+    ['PUT', `/api/mails/${MAIL_ID}/spam`, { spam: 'not-a-bool' }],
+    ['PUT', '/api/settings', { showRemoteImages: 'not-a-bool' }],
+    ['POST', '/api/block-rules', { ruleType: 'address', action: 'invalid', value: 'a@example.com' }],
+  ])('%s %s rejects an oversized JSON body with 413 before parsing', async (method, path, base) => {
+    const pad2MiB = 'a'.repeat(2 * 1024 * 1024);
+    const res = await send(method, path, JSON.stringify({ ...base, pad: pad2MiB }));
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: 'payload_too_large' });
+  });
+
+  it.each([
+    ['value > 320 chars (schema max)', { ruleType: 'address', value: `${'a'.repeat(321)}@example.com` }],
+    ['local part > 64 chars', { ruleType: 'address', value: `${'a'.repeat(65)}@example.com` }],
+    ['domain > 253 chars', { ruleType: 'domain', value: `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(58)}.com` }],
+    ['DNS label > 63 chars', { ruleType: 'domain', value: `${'a'.repeat(64)}.example.com` }],
+  ])('POST /api/block-rules rejects %s with 400', async (_label, body) => {
+    const res = await send('POST', '/api/block-rules', JSON.stringify(body));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'invalid_body' });
+  });
 });
 
 describe('malformed ids', () => {
