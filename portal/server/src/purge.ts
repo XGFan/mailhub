@@ -21,7 +21,7 @@ export function expiredWhere(cutoff: Date): SQL {
 }
 
 /** Result of one purge run. */
-export interface PurgeResult {
+interface PurgeResult {
   deletedMails: number;
   deletedFiles: number;
 }
@@ -39,20 +39,10 @@ export async function purgeExpired(): Promise<PurgeResult> {
   return result;
 }
 
-let purgeTimer: NodeJS.Timeout | null = null;
-
 /** Schedule hourly purges (never throws out of the timer). */
 export function startPurgeScheduler(): void {
   const run = () => {
     purgeExpired().catch((err) => console.error('[purge] run failed', err));
   };
-  purgeTimer = setInterval(run, PURGE_INTERVAL_MS);
-}
-
-/** Stop the purge scheduler (tests / graceful shutdown). */
-export function stopPurgeScheduler(): void {
-  if (purgeTimer) {
-    clearInterval(purgeTimer);
-    purgeTimer = null;
-  }
+  setInterval(run, PURGE_INTERVAL_MS);
 }

@@ -12,7 +12,7 @@ import { config } from '../config';
 
 type Parameters = NonNullable<DescribeRouteOptions['parameters']>;
 
-export const ErrorSchema = z
+const ErrorSchema = z
   .object({
     error: z.string().meta({
       description:
