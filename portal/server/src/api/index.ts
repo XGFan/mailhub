@@ -149,16 +149,6 @@ app.use('/api/*', async (c, next) => {
   return c.json({ error: 'unauthorized', message: 'invalid or missing API key' }, 401);
 });
 
-// Reject oversized request bodies before any route parses JSON (GET downloads
-// and empty-body POST /api/signal nudges have no body and pass through).
-app.use(
-  '/api/*',
-  bodyLimit({
-    maxSize: MAX_JSON_BODY_BYTES,
-    onError: (c) => c.json({ error: 'payload_too_large' }, 413),
-  }),
-);
-
 // ---------------------------------------------------------------------------
 // In-memory token-bucket rate limiting (single-user; keyed by client hint).
 // ---------------------------------------------------------------------------
@@ -233,6 +223,16 @@ app.get(
 // ---------------------------------------------------------------------------
 // Web UI backend.
 const api = new Hono();
+
+// Before any route parses JSON. POST /api/signal is not on this router: it never
+// reads its body, and its own key check comes first.
+api.use(
+  '*',
+  bodyLimit({
+    maxSize: MAX_JSON_BODY_BYTES,
+    onError: (c) => c.json({ error: 'payload_too_large' }, 413),
+  }),
+);
 
 // Ids are Postgres uuids. Anything else makes the query itself fail (a 500), so
 // an id that cannot exist is answered like one that does not.

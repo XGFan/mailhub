@@ -61,15 +61,4 @@ describe('signal gate — SIGNAL_KEY set', () => {
     expect(status).not.toBe(401);
     expect(status).not.toBe(404);
   });
-
-  it('rejects oversized bodies with 413 while keeping empty-body nudges working', async () => {
-    config.signalKey = KEY;
-    const res = await app.request('/api/signal', {
-      method: 'POST',
-      headers: { 'X-Signal-Key': KEY },
-      body: 'x'.repeat(20 * 1024),
-    });
-    expect(res.status).toBe(413);
-    expect(await res.json()).toEqual({ error: 'payload_too_large' });
-  });
 });
