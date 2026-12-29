@@ -16,7 +16,7 @@ const ErrorSchema = z
   .object({
     error: z.string().meta({
       description:
-        'Machine-readable code, usually one of not_found, invalid_query, invalid_json, invalid_body, rate_limited, unauthorized, duplicate_rule.',
+        'Machine-readable code, usually one of not_found, invalid_query, invalid_json, invalid_body, payload_too_large, rate_limited, unauthorized, duplicate_rule.',
     }),
     message: z.string().optional().meta({ description: 'Human-readable detail, when there is one.' }),
   })
@@ -87,6 +87,9 @@ export const BAD_BODY = {
   400: errorResponse(
     'The body is not JSON (invalid_json) or has missing or wrongly typed fields (invalid_body).',
   ),
+};
+export const PAYLOAD_TOO_LARGE = {
+  413: errorResponse('The request body exceeds the size limit (payload_too_large).'),
 };
 
 /** Raw .eml and attachment downloads. */

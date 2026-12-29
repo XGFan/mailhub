@@ -53,6 +53,21 @@ it('keeps the internal web document separate', async () => {
   expect(spec.paths['/v1/mails']).toBeUndefined();
 });
 
+it('documents 413 payload_too_large on all JSON-accepting routes', async () => {
+  const clientSpec = await (await clientApp.request('/openapi.json')).json();
+  expect(clientSpec.paths['/v1/mails/{id}/favorite'].put.responses['413']).toBeDefined();
+
+  const portalSpec = await (await app.request('/api/openapi.json')).json();
+  for (const [path, method] of [
+    ['/api/mails/{id}/favorite', 'put'],
+    ['/api/mails/{id}/spam', 'put'],
+    ['/api/settings', 'put'],
+    ['/api/block-rules', 'post'],
+  ] as const) {
+    expect(portalSpec.paths[path][method].responses['413'], `${method} ${path}`).toBeDefined();
+  }
+});
+
 it('documents the plain-text 403 on every write behind the csrf guard', async () => {
   const keys = config.apiKeys;
   config.apiKeys = [];

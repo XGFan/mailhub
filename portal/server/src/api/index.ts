@@ -30,6 +30,7 @@ import {
 } from '@mailhub/shared';
 import { count, desc, eq, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { csrf } from 'hono/csrf';
 import { describeRoute, openAPIRouteHandler } from 'hono-openapi';
 import { z } from 'zod';
@@ -50,6 +51,7 @@ import {
   jsonResponse,
   NOT_FOUND,
   openApiOptions,
+  PAYLOAD_TOO_LARGE,
   queryParameters,
   RATE_LIMIT_NOTE,
   RATE_LIMITED,
@@ -64,7 +66,7 @@ import {
   searchQueryDoc,
 } from './search';
 
-import { createRateLimiter, securityHeaders } from './middleware';
+import { createRateLimiter, MAX_JSON_BODY_BYTES, securityHeaders } from './middleware';
 import {
   LIST_COLUMNS,
   toListItem,
@@ -222,6 +224,16 @@ app.get(
 // Web UI backend.
 const api = new Hono();
 
+// Before any route parses JSON. POST /api/signal is not on this router: it never
+// reads its body, and its own key check comes first.
+api.use(
+  '*',
+  bodyLimit({
+    maxSize: MAX_JSON_BODY_BYTES,
+    onError: (c) => c.json({ error: 'payload_too_large' }, 413),
+  }),
+);
+
 // Ids are Postgres uuids. Anything else makes the query itself fail (a 500), so
 // an id that cannot exist is answered like one that does not.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -374,6 +386,7 @@ api.put(
       ...UNAUTHORIZED,
       ...FORBIDDEN,
       ...NOT_FOUND,
+      ...PAYLOAD_TOO_LARGE,
       ...RATE_LIMITED,
     },
   }),
@@ -416,6 +429,7 @@ api.put(
       ...UNAUTHORIZED,
       ...FORBIDDEN,
       ...NOT_FOUND,
+      ...PAYLOAD_TOO_LARGE,
       ...RATE_LIMITED,
     },
   }),
@@ -572,6 +586,7 @@ api.put(
       ...BAD_BODY,
       ...UNAUTHORIZED,
       ...FORBIDDEN,
+      ...PAYLOAD_TOO_LARGE,
     },
   }),
   async (c) => {
@@ -644,6 +659,7 @@ api.post(
       ...UNAUTHORIZED,
       ...FORBIDDEN,
       409: errorResponse('The same rule already exists (duplicate_rule).'),
+      ...PAYLOAD_TOO_LARGE,
       ...RATE_LIMITED,
     },
   }),

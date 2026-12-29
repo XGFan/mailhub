@@ -1,5 +1,6 @@
 import { FavoriteRequestSchema } from '@mailhub/shared';
 import { Hono, type MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { describeRoute, openAPIRouteHandler, resolver } from 'hono-openapi';
 import { config } from '../config';
 import { clientDetail, Detail, Download, Favorite, Id, MailPage, SearchQuery } from './client-schema';
@@ -8,7 +9,7 @@ import {
   apiError, clientAuth, documentation, ErrorSchema, type JoyApiEnv, notFound, onError, parseClientKeys,
 } from './joy-api';
 import { downloadAttachment, downloadRawMail, getMail, setMailFavorite } from './mail-store';
-import { createRateLimiter, securityHeaders } from './middleware';
+import { createRateLimiter, MAX_JSON_BODY_BYTES, securityHeaders } from './middleware';
 import { ID_PARAMETER, jsonBody, jsonResponse, queryParameters, RATE_LIMIT_NOTE } from './openapi';
 
 const errors = {
@@ -41,6 +42,13 @@ export function createClientApp(keys: ReadonlyMap<string, string>) {
   app.use('*', securityHeaders);
   app.get('/v1/openapi.json', c => c.redirect('/openapi.json', 302));
   app.use('/v1/*', clientAuth(keys));
+  app.use(
+    '/v1/*',
+    bodyLimit({
+      maxSize: MAX_JSON_BODY_BYTES,
+      onError: (c) => c.json({ error: 'payload_too_large', message: 'Request body too large' }, 413),
+    }),
+  );
 
   app.get('/v1/mails', describeRoute({
     operationId: 'listMails',
@@ -90,6 +98,7 @@ export function createClientApp(keys: ReadonlyMap<string, string>) {
     responses: {
       200: jsonResponse('Updated star state.', Favorite),
       400: jsonResponse('Malformed JSON body.', ErrorSchema),
+      413: jsonResponse('Request body exceeds the size limit.', ErrorSchema),
       ...errors, ...limited,
     },
   }), rateLimit(), async c => {

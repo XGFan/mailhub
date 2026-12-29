@@ -1,5 +1,8 @@
 import type { MiddlewareHandler } from 'hono';
 
+/** Maximum JSON request body size accepted on `/api/*` and `/v1/*` (16 KiB). */
+export const MAX_JSON_BODY_BYTES = 16 * 1024;
+
 export const securityHeaders: MiddlewareHandler = async (c, next) => {
   await next();
   // NB: the reading-pane iframe uses `srcdoc`, and per the CSP spec a srcdoc

@@ -228,7 +228,7 @@ export const CreateBlockRuleRequestSchema = z
   .object({
     ruleType: BlockRuleTypeSchema,
     action: RuleActionSchema.default('block'),
-    value: z.string().meta({
+    value: z.string().max(320).meta({
       description:
         'A full address for address and recipient rules, a bare dotted domain for domain rules; trimmed and lowercased by the server.',
       examples: ['alice@example.com', 'example.com'],
