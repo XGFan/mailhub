@@ -27,18 +27,8 @@ import sanitizeHtml from 'sanitize-html';
 /** Map of Content-ID (no angle brackets) -> `data:` URI for inline images. */
 export type CidMap = Record<string, string>;
 
-/** Default max cumulative bytes of `data:` URIs expanded from `cid:` refs per message (4 MiB). */
-export const DEFAULT_MAX_CID_EXPANSION_BYTES = 4 * 1024 * 1024;
-
-/** Default max number of `cid:` image substitutions per message. */
-export const DEFAULT_MAX_CID_SUBSTITUTIONS = 200;
-
-export interface SanitizeMailHtmlOptions {
-  /** Max cumulative bytes of expanded `cid:` data: URIs (default 4 MiB). */
-  maxCidBytes?: number;
-  /** Max count of `cid:` image substitutions (default 200). */
-  maxCidSubstitutions?: number;
-}
+/** Data-URI bytes a mail may spend on showing the same inline image again. */
+export const MAX_REPEATED_CID_BYTES = 4 * 1024 * 1024;
 
 const ALLOWED_TAGS = [
   'a', 'abbr', 'address', 'article', 'aside', 'b', 'bdi', 'bdo', 'blockquote',
@@ -54,20 +44,12 @@ const ALLOWED_TAGS = [
 /**
  * Sanitize a mail HTML body. `inlineCidMap` supplies the `data:` URIs that
  * `cid:` image references resolve to (built from the mail's inline attachments).
- * Cumulative `cid:` expansion is bounded by `maxCidBytes` and
- * `maxCidSubstitutions`; tags beyond the budget have their `src` dropped so
- * repeated `cid:` references cannot amplify memory.
+ * Each image's first use is always kept (the mail size cap bounds the total);
+ * repeats share a budget, or a small mail could expand past the memory limit.
  */
-export function sanitizeMailHtml(
-  html: string,
-  inlineCidMap: CidMap = {},
-  options?: SanitizeMailHtmlOptions,
-): string {
-  const maxCidBytes = options?.maxCidBytes ?? DEFAULT_MAX_CID_EXPANSION_BYTES;
-  const maxCidSubstitutions = options?.maxCidSubstitutions ?? DEFAULT_MAX_CID_SUBSTITUTIONS;
-  let expandedCidBytes = 0;
-  let cidSubstitutions = 0;
-
+export function sanitizeMailHtml(html: string, inlineCidMap: CidMap = {}): string {
+  const usedCids = new Set<string>();
+  let repeatedBytes = 0;
   return sanitizeHtml(html, {
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: {
@@ -98,22 +80,19 @@ export function sanitizeMailHtml(
       img: (tagName, attribs) => {
         const src = (attribs.src ?? '').trim();
         const lower = src.toLowerCase();
-        // Inline cid: -> data: URI from the mail's inline parts (budget-bounded).
+        // Inline cid: -> data: URI from the mail's inline parts.
         if (lower.startsWith('cid:')) {
           const cid = src.slice(4).replace(/^<|>$/g, '');
           const dataUri = Object.hasOwn(inlineCidMap, cid) ? inlineCidMap[cid] : undefined;
           if (typeof dataUri === 'string' && dataUri.length > 0) {
-            const uriBytes = Buffer.byteLength(dataUri, 'utf8');
-            if (
-              cidSubstitutions < maxCidSubstitutions &&
-              expandedCidBytes + uriBytes <= maxCidBytes
-            ) {
-              cidSubstitutions++;
-              expandedCidBytes += uriBytes;
+            const repeat = usedCids.has(cid);
+            usedCids.add(cid);
+            if (repeat) repeatedBytes += dataUri.length;
+            if (!repeat || repeatedBytes <= MAX_REPEATED_CID_BYTES) {
               return { tagName, attribs: { ...attribs, src: dataUri } };
             }
           }
-          // Unknown cid or expansion budget exceeded — drop the src so nothing loads.
+          // Unknown cid or repeat budget spent — drop the src so nothing loads.
           const { src: _drop, ...rest } = attribs;
           return { tagName, attribs: rest };
         }

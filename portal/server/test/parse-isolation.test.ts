@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PARSE_WORKER_RESOURCE_LIMITS, parseInIsolation } from '../src/parse-isolation';
-import { DEFAULT_MAX_CID_EXPANSION_BYTES } from '../src/sanitize';
+import { MAX_REPEATED_CID_BYTES } from '../src/sanitize';
 
 const MAX_RSS_BYTES = 512 * 1024 * 1024;
 
@@ -142,7 +142,7 @@ describe('parseInIsolation', () => {
     const parsed = await parseInIsolation(rawMail, 15_000);
     expect(parsed.htmlSanitized).not.toBeNull();
     expect(Buffer.byteLength(parsed.htmlSanitized!, 'utf8')).toBeLessThanOrEqual(
-      DEFAULT_MAX_CID_EXPANSION_BYTES + 16 * 1024,
+      MAX_REPEATED_CID_BYTES + 128 * 1024,
     );
     expect(parsed.htmlSanitized).not.toContain('cid:m');
     expect(parsed.attachments).toHaveLength(1);

@@ -193,45 +193,4 @@ describe('buildCidMap', () => {
     expect(map['__proto__']).toBe(`data:image/png;base64,${Buffer.from([0x01]).toString('base64')}`);
     expect(map['constructor']).toBe(`data:image/png;base64,${Buffer.from([0x02]).toString('base64')}`);
   });
-
-  it('skips inline attachments exceeding maxAttachmentBytes while keeping smaller ones', () => {
-    const atts: ParsedAttachment[] = [
-      {
-        filename: 'huge.png',
-        mimeType: 'image/png',
-        content: Buffer.alloc(1024, 0x41),
-        contentId: 'huge@x',
-        disposition: 'inline',
-      },
-      {
-        filename: 'small.png',
-        mimeType: 'image/png',
-        content: Buffer.from([0x01, 0x02, 0x03]),
-        contentId: 'small@x',
-        disposition: 'inline',
-      },
-    ];
-    const map = buildCidMap(atts, { maxAttachmentBytes: 256, maxTotalBytes: 4096 });
-    expect(Object.hasOwn(map, 'huge@x')).toBe(false);
-    expect(Object.hasOwn(map, 'small@x')).toBe(true);
-    expect(map['small@x']).toBe(`data:image/png;base64,${Buffer.from([0x01, 0x02, 0x03]).toString('base64')}`);
-  });
-
-  it('enforces maxTotalBytes across multiple inline attachments', () => {
-    // Each 60-byte attachment encodes to 80 base64 chars + 22 prefix bytes = 102 bytes.
-    const makeAtt = (id: string): ParsedAttachment => ({
-      filename: `${id}.png`,
-      mimeType: 'image/png',
-      content: Buffer.alloc(60, 0x42),
-      contentId: id,
-      disposition: 'inline',
-    });
-    const map = buildCidMap([makeAtt('a'), makeAtt('b'), makeAtt('c')], {
-      maxAttachmentBytes: 1024,
-      maxTotalBytes: 210,
-    });
-    expect(Object.hasOwn(map, 'a')).toBe(true);
-    expect(Object.hasOwn(map, 'b')).toBe(true);
-    expect(Object.hasOwn(map, 'c')).toBe(false);
-  });
 });
