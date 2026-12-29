@@ -14,10 +14,12 @@ const WORKER_URL = new URL('./parse-worker.ts', import.meta.url);
  * and attachments live outside it, so a 17 MiB HTML body still peaks at about
  * 750 MiB for the whole process (much larger ones hit the cap and are rejected).
  * Keep the container memory limit at 1 GiB or more: at 512 MiB such a mail
- * OOM-kills the pod with or without these limits.
+ * OOM-kills the pod with or without these limits. At 192 MiB of old space a
+ * 14 MiB table no longer fit, and hitting the cap sometimes aborted the whole
+ * process instead of only the worker (5 of 25 runs; none at 256).
  */
 export const PARSE_WORKER_RESOURCE_LIMITS: Readonly<ResourceLimits> = {
-  maxOldGenerationSizeMb: 192,
+  maxOldGenerationSizeMb: 256,
   maxYoungGenerationSizeMb: 32,
   codeRangeSizeMb: 32,
 };
@@ -36,9 +38,14 @@ function tsxExecArgv(): string[] {
   return ['--import', preload];
 }
 
+/** Parsed mail returned by the isolated worker, including sanitized HTML. */
+export interface IsolatedParsedMail extends ParsedMail {
+  htmlSanitized: string | null;
+}
+
 interface WorkerReply {
   ok: boolean;
-  mail?: ParsedMail;
+  mail?: IsolatedParsedMail;
   error?: string;
 }
 
@@ -52,7 +59,7 @@ function reviveBuffer(content: unknown): Buffer {
 }
 
 /** Structured-clone turns the worker's Buffers into Uint8Arrays; revive them. */
-function reviveMail(mail: ParsedMail): ParsedMail {
+function reviveMail(mail: IsolatedParsedMail): IsolatedParsedMail {
   const attachments: ParsedAttachment[] = mail.attachments.map((a) => ({
     ...a,
     content: reviveBuffer(a.content),
@@ -60,12 +67,12 @@ function reviveMail(mail: ParsedMail): ParsedMail {
   return { ...mail, attachments };
 }
 
-/** Parse `buf` in an isolated worker, rejecting on timeout or memory exhaustion. */
+/** Parse and sanitize `buf` in an isolated worker, rejecting on timeout or memory exhaustion. */
 export function parseInIsolation(
   buf: Buffer,
   timeoutMs: number,
   resourceLimits: ResourceLimits = PARSE_WORKER_RESOURCE_LIMITS,
-): Promise<ParsedMail> {
+): Promise<IsolatedParsedMail> {
   return new Promise((resolve, reject) => {
     // Copy out of the (possibly pooled) Buffer into a standalone ArrayBuffer
     // we can transfer to the worker.

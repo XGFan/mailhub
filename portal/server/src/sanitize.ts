@@ -27,6 +27,9 @@ import sanitizeHtml from 'sanitize-html';
 /** Map of Content-ID (no angle brackets) -> `data:` URI for inline images. */
 export type CidMap = Record<string, string>;
 
+/** Data-URI bytes a mail may spend on showing the same inline image again. */
+export const MAX_REPEATED_CID_BYTES = 4 * 1024 * 1024;
+
 const ALLOWED_TAGS = [
   'a', 'abbr', 'address', 'article', 'aside', 'b', 'bdi', 'bdo', 'blockquote',
   'br', 'caption', 'cite', 'code', 'col', 'colgroup', 'data', 'dd', 'del',
@@ -41,8 +44,12 @@ const ALLOWED_TAGS = [
 /**
  * Sanitize a mail HTML body. `inlineCidMap` supplies the `data:` URIs that
  * `cid:` image references resolve to (built from the mail's inline attachments).
+ * Each image's first use is always kept (the mail size cap bounds the total);
+ * repeats share a budget, or a small mail could expand past the memory limit.
  */
 export function sanitizeMailHtml(html: string, inlineCidMap: CidMap = {}): string {
+  const usedCids = new Set<string>();
+  let repeatedBytes = 0;
   return sanitizeHtml(html, {
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: {
@@ -78,9 +85,14 @@ export function sanitizeMailHtml(html: string, inlineCidMap: CidMap = {}): strin
           const cid = src.slice(4).replace(/^<|>$/g, '');
           const dataUri = Object.hasOwn(inlineCidMap, cid) ? inlineCidMap[cid] : undefined;
           if (typeof dataUri === 'string' && dataUri.length > 0) {
-            return { tagName, attribs: { ...attribs, src: dataUri } };
+            const repeat = usedCids.has(cid);
+            usedCids.add(cid);
+            if (repeat) repeatedBytes += dataUri.length;
+            if (!repeat || repeatedBytes <= MAX_REPEATED_CID_BYTES) {
+              return { tagName, attribs: { ...attribs, src: dataUri } };
+            }
           }
-          // Unknown cid — drop the src so nothing loads.
+          // Unknown cid or repeat budget spent — drop the src so nothing loads.
           const { src: _drop, ...rest } = attribs;
           return { tagName, attribs: rest };
         }

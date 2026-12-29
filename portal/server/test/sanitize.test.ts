@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildCidMap } from '../src/ingest-helpers';
 import { parseRaw } from '../src/parser';
-import { sanitizeMailHtml } from '../src/sanitize';
+import { MAX_REPEATED_CID_BYTES, sanitizeMailHtml } from '../src/sanitize';
 
 describe('sanitizeMailHtml', () => {
   it('drops <script> tags and their content', () => {
@@ -126,5 +126,16 @@ describe('sanitizeMailHtml', () => {
     expect(sanitized).not.toMatch(/\bhref=/i);
     expect(sanitized).not.toMatch(/\bsrc\b/i);
     expect(sanitized).toContain('alt="proto"');
+  });
+
+  it('always shows each inline image once, however large, and bounds only the repeats', () => {
+    const big = `data:image/jpeg;base64,${'A'.repeat(MAX_REPEATED_CID_BYTES)}`;
+    const small = 'data:image/png;base64,AAAA';
+    const html = '<img src="cid:big">'.repeat(300) + '<img src="cid:other">' + '<img src="cid:small">'.repeat(5);
+    const out = sanitizeMailHtml(html, { big, other: big, small });
+    // 'big' once, 'other' once although the budget is already spent; no repeats after that.
+    expect(out.split(big).length - 1).toBe(2);
+    expect(out.split(small).length - 1).toBe(1);
+    expect(sanitizeMailHtml('<img src="cid:small">'.repeat(5), { small }).split(small).length - 1).toBe(5);
   });
 });
