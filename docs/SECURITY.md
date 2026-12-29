@@ -172,7 +172,7 @@ if (!resolved.startsWith(ATTACHMENT_DIR + path.sep)) {
 
 **Implementation:**
 - **Isolated parse:** Email parsing and HTML sanitizing run in a **separate `worker_thread`** (`portal/server/src/parse-isolation.ts`) with:
-  - **Memory limit:** `worker_threads` `resourceLimits` (`maxOldGenerationSizeMb: 192`, `maxYoungGenerationSizeMb: 32`, `codeRangeSizeMb: 32`), which caps the JS heap only; decoded bodies live outside it, so the container limit is 1 GiB (a 17 MiB HTML body peaks at about 750 MiB; much larger ones hit the heap cap and are rejected)
+  - **Memory limit:** `worker_threads` `resourceLimits` (`maxOldGenerationSizeMb: 256`, `maxYoungGenerationSizeMb: 32`, `codeRangeSizeMb: 32`), which caps the JS heap only; decoded bodies live outside it, so the container limit is 1 GiB (a 17 MiB HTML body peaks at about 750 MiB; much larger ones hit the heap cap and are rejected)
   - **Timeout:** 15 seconds (`PARSE_TIMEOUT_MS = 15_000` in `portal/server/src/ingestor.ts`)
   - **Killed on timeout or OOM:** Worker thread is forcefully terminated (rejecting with `ERR_WORKER_OUT_OF_MEMORY` on heap exhaustion); mail moves to `dead/` bucket (no poison loop)
 - **Size cap:** Messages larger than `MAX_MAIL_BYTES` (~26 MiB) are rejected before parsing

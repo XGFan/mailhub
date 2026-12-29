@@ -148,4 +148,18 @@ describe('parseInIsolation', () => {
     expect(parsed.attachments).toHaveLength(1);
     expect(parsed.attachments[0].content.length).toBe(64 * 1024);
   }, 20_000);
+
+  it('keeps a legitimate 14 MB HTML table', async () => {
+    const row = '<tr><td>Example</td><td>2026-01-01</td><td>123.00</td></tr>\r\n';
+    const rawMail = Buffer.from(
+      'From: sender@example.com\r\n' +
+        'To: inbox@example.com\r\n' +
+        'Subject: Report\r\n' +
+        'MIME-Version: 1.0\r\n' +
+        'Content-Type: text/html; charset=utf-8\r\n\r\n' +
+        `<table>${row.repeat(230_000)}</table>`,
+    );
+    const parsed = await parseInIsolation(rawMail, 15_000);
+    expect(parsed.htmlSanitized!.match(/<tr>/g)).toHaveLength(230_000);
+  }, 30_000);
 });

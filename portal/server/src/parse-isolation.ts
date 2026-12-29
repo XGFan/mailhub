@@ -14,10 +14,12 @@ const WORKER_URL = new URL('./parse-worker.ts', import.meta.url);
  * and attachments live outside it, so a 17 MiB HTML body still peaks at about
  * 750 MiB for the whole process (much larger ones hit the cap and are rejected).
  * Keep the container memory limit at 1 GiB or more: at 512 MiB such a mail
- * OOM-kills the pod with or without these limits.
+ * OOM-kills the pod with or without these limits. At 192 MiB of old space a
+ * 14 MiB table no longer fit, and hitting the cap sometimes aborted the whole
+ * process instead of only the worker (5 of 25 runs; none at 256).
  */
 export const PARSE_WORKER_RESOURCE_LIMITS: Readonly<ResourceLimits> = {
-  maxOldGenerationSizeMb: 192,
+  maxOldGenerationSizeMb: 256,
   maxYoungGenerationSizeMb: 32,
   codeRangeSizeMb: 32,
 };
