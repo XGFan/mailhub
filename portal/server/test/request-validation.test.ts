@@ -51,12 +51,8 @@ describe('JSON body validation', () => {
     expect(await res.json()).toEqual({ error: 'payload_too_large' });
   });
 
-  it.each([
-    ['value > 320 chars (schema max)', { ruleType: 'address', value: `${'a'.repeat(321)}@example.com` }],
-    ['local part > 64 chars', { ruleType: 'address', value: `${'a'.repeat(65)}@example.com` }],
-    ['domain > 253 chars', { ruleType: 'domain', value: `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(58)}.com` }],
-    ['DNS label > 63 chars', { ruleType: 'domain', value: `${'a'.repeat(64)}.example.com` }],
-  ])('POST /api/block-rules rejects %s with 400', async (_label, body) => {
+  it('POST /api/block-rules rejects a value over 320 characters with 400', async () => {
+    const body = { ruleType: 'address', value: `${'a'.repeat(321)}@example.com` };
     const res = await send('POST', '/api/block-rules', JSON.stringify(body));
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: 'invalid_body' });

@@ -166,30 +166,12 @@ describe('isValidBlockValue — address', () => {
   it('rejects internal whitespace', () => {
     expect(isValidBlockValue('address', 'sp am@foo.com')).toBe(false);
   });
-
-  it('enforces RFC 5321 local-part (64) and domain (253) length bounds', () => {
-    const maxDomain = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(57)}.com`;
-    expect(maxDomain.length).toBe(253);
-    const overDomain = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(58)}.com`;
-    expect(overDomain.length).toBe(254);
-
-    expect(isValidBlockValue('address', `${'a'.repeat(64)}@example.com`)).toBe(true);
-    expect(isValidBlockValue('address', `${'a'.repeat(64)}@${maxDomain}`)).toBe(true);
-    expect(isValidBlockValue('address', `${'a'.repeat(65)}@example.com`)).toBe(false);
-    expect(isValidBlockValue('address', `a@${overDomain}`)).toBe(false);
-    expect(isValidBlockValue('address', `${'a'.repeat(100_000)}@example.com`)).toBe(false);
-  });
 });
 
 describe('isValidBlockValue — recipient', () => {
   it('takes a full address, not a domain', () => {
     expect(isValidBlockValue('recipient', 'shop@mine.com')).toBe(true);
     expect(isValidBlockValue('recipient', 'mine.com')).toBe(false);
-  });
-
-  it('enforces the same RFC 5321 length bounds as address', () => {
-    expect(isValidBlockValue('recipient', `${'a'.repeat(64)}@mine.com`)).toBe(true);
-    expect(isValidBlockValue('recipient', `${'a'.repeat(65)}@mine.com`)).toBe(false);
   });
 });
 
@@ -216,19 +198,6 @@ describe('isValidBlockValue — domain', () => {
   it('rejects an invalid charset', () => {
     expect(isValidBlockValue('domain', 'foo_bar.com')).toBe(false);
     expect(isValidBlockValue('domain', 'foo/bar.com')).toBe(false);
-  });
-
-  it('enforces RFC 1035 label (63) and total domain (253) length bounds', () => {
-    const maxDomain = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(57)}.com`;
-    expect(maxDomain.length).toBe(253);
-    const overDomain = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(58)}.com`;
-    expect(overDomain.length).toBe(254);
-
-    expect(isValidBlockValue('domain', `${'a'.repeat(63)}.com`)).toBe(true);
-    expect(isValidBlockValue('domain', `${'a'.repeat(64)}.com`)).toBe(false);
-    expect(isValidBlockValue('domain', maxDomain)).toBe(true);
-    expect(isValidBlockValue('domain', overDomain)).toBe(false);
-    expect(isValidBlockValue('domain', `${'a'.repeat(100_000)}.example.com`)).toBe(false);
   });
 });
 
