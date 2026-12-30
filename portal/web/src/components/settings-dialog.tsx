@@ -156,7 +156,7 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
           </ToggleGroupItem>
         </ToggleGroup>
         {/* Wraps as one unit, so Add never ends up alone on a line. */}
-        <div className="flex min-w-60 flex-1 items-center gap-2">
+        <div className="flex min-w-0 w-full items-center gap-2">
           <Input
             value={value}
             onChange={(e) => {
@@ -241,7 +241,7 @@ function ApiKeySection({ onSaved }: { onSaved: () => void }) {
           header. Needed only when the server has API keys enabled; leave blank otherwise.
         </p>
       </div>
-      <form onSubmit={handleSave} className="flex items-center gap-2">
+      <form onSubmit={handleSave} className="flex min-w-0 flex-wrap items-center gap-2">
         <Input
           id="api-key"
           type="password"
