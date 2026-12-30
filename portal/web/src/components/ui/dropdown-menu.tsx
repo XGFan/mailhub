@@ -6,6 +6,9 @@ import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
+const menuItemFocusRing =
+  "outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-joy-focus"
+
 function DropdownMenu({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
@@ -74,7 +77,8 @@ function DropdownMenuItem({
       data-inset={inset}
       data-variant={variant}
       className={cn(
-        "relative flex min-h-(--joy-row) cursor-default items-center gap-2 rounded-sm px-2 py-1 text-sm outline-hidden select-none focus:bg-joy-hover focus:text-joy-fg data-[disabled]:pointer-events-none data-[disabled]:opacity-45 data-[inset]:pl-8 data-[variant=destructive]:text-joy-err-text data-[variant=destructive]:focus:bg-joy-err-soft data-[variant=destructive]:focus:text-joy-err-text [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-joy-muted data-[variant=destructive]:*:[svg]:text-joy-err-text!",
+        "relative flex min-h-(--joy-row) cursor-default items-center gap-2 rounded-sm px-2 py-1 text-sm select-none focus:bg-joy-hover focus:text-joy-fg data-[disabled]:pointer-events-none data-[disabled]:opacity-45 data-[inset]:pl-8 data-[variant=destructive]:text-joy-err-text data-[variant=destructive]:focus:bg-joy-err-soft data-[variant=destructive]:focus:text-joy-err-text data-[variant=destructive]:focus-visible:outline-joy-err [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-joy-muted data-[variant=destructive]:*:[svg]:text-joy-err-text!",
+        menuItemFocusRing,
         className
       )}
       {...props}
@@ -92,7 +96,8 @@ function DropdownMenuCheckboxItem({
     <DropdownMenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
       className={cn(
-        "relative flex min-h-(--joy-row) cursor-default items-center gap-2 rounded-sm py-1 pr-2 pl-8 text-sm outline-hidden select-none focus:bg-joy-hover focus:text-joy-fg data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex min-h-(--joy-row) cursor-default items-center gap-2 rounded-sm py-1 pr-2 pl-8 text-sm select-none focus:bg-joy-hover focus:text-joy-fg data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        menuItemFocusRing,
         className
       )}
       checked={checked}
@@ -128,7 +133,8 @@ function DropdownMenuRadioItem({
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
       className={cn(
-        "relative flex min-h-(--joy-row) cursor-default items-center gap-2 rounded-sm py-1 pr-2 pl-8 text-sm outline-hidden select-none focus:bg-joy-hover focus:text-joy-fg data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex min-h-(--joy-row) cursor-default items-center gap-2 rounded-sm py-1 pr-2 pl-8 text-sm select-none focus:bg-joy-hover focus:text-joy-fg data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        menuItemFocusRing,
         className
       )}
       {...props}
@@ -211,7 +217,8 @@ function DropdownMenuSubTrigger({
       data-slot="dropdown-menu-sub-trigger"
       data-inset={inset}
       className={cn(
-        "flex min-h-(--joy-row) cursor-default items-center gap-2 rounded-sm px-2 py-1 text-sm outline-hidden select-none focus:bg-joy-hover focus:text-joy-fg data-[inset]:pl-8 data-[state=open]:bg-joy-hover data-[state=open]:text-joy-fg [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-joy-muted",
+        "flex min-h-(--joy-row) cursor-default items-center gap-2 rounded-sm px-2 py-1 text-sm select-none focus:bg-joy-hover focus:text-joy-fg data-[inset]:pl-8 data-[state=open]:bg-joy-hover data-[state=open]:text-joy-fg [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-joy-muted",
+        menuItemFocusRing,
         className
       )}
       {...props}
