@@ -5,7 +5,7 @@
  * uuid cast (500). DB-free: every request below is rejected before its handler
  * touches the database.
  */
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { app } from '../src/api/index';
 import { pool } from '../src/db/client';
 
@@ -72,5 +72,68 @@ describe('malformed ids', () => {
     const res = await app.request(path, { method, headers: { 'Sec-Fetch-Site': 'same-origin' } });
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'not_found' });
+  });
+});
+
+describe('rate-limit middleware ordering and responses', () => {
+  it('enforces UUID validation before rate limiting and rate limiting before JSON parsing', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      const headers = {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': 'rate-limit-order-test',
+      };
+      // Exhaust the shared mutation bucket (capacity 30) without touching the DB.
+      for (let i = 0; i < 30; i++) {
+        const res = await app.request(`/api/mails/${MAIL_ID}/favorite`, {
+          method: 'PUT',
+          headers,
+          body: '{not json',
+        });
+        expect(res.status).toBe(400);
+      }
+
+      // Rate limit now triggers before JSON parsing on valid UUIDs.
+      const limited = await app.request(`/api/mails/${MAIL_ID}/spam`, {
+        method: 'PUT',
+        headers,
+        body: '{not json',
+      });
+      expect(limited.status).toBe(429);
+      expect(await limited.json()).toEqual({ error: 'rate_limited' });
+
+      // Malformed UUID still returns 404 before rate limiting runs.
+      const badId = await app.request('/api/mails/not-a-uuid/favorite', {
+        method: 'PUT',
+        headers,
+        body: '{not json',
+      });
+      expect(badId.status).toBe(404);
+      expect(await badId.json()).toEqual({ error: 'not_found' });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('returns the ingest payload with status 429 when POST /api/ingest/run is rate-limited', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      const headers = {
+        'Sec-Fetch-Site': 'same-origin',
+        'X-Forwarded-For': 'ingest-rate-limit-test',
+      };
+      for (let i = 0; i < 3; i++) {
+        const res = await app.request('/api/ingest/run', { method: 'POST', headers });
+        expect(res.status).toBe(200);
+      }
+      const limited = await app.request('/api/ingest/run', { method: 'POST', headers });
+      expect(limited.status).toBe(429);
+      expect(await limited.json()).toEqual({
+        started: false,
+        alreadyRunning: expect.any(Boolean),
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

@@ -29,7 +29,7 @@ import {
   SpamResponseSchema,
 } from '@mailhub/shared';
 import { count, desc, eq, ne, sql } from 'drizzle-orm';
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { csrf } from 'hono/csrf';
 import { describeRoute, openAPIRouteHandler } from 'hono-openapi';
@@ -66,7 +66,7 @@ import {
   searchQueryDoc,
 } from './search';
 
-import { createRateLimiter, MAX_JSON_BODY_BYTES, securityHeaders } from './middleware';
+import { MAX_JSON_BODY_BYTES, rateLimitMiddleware, securityHeaders } from './middleware';
 import {
   LIST_COLUMNS,
   toListItem,
@@ -152,13 +152,41 @@ app.use('/api/*', async (c, next) => {
 // ---------------------------------------------------------------------------
 // In-memory token-bucket rate limiting (single-user; keyed by client hint).
 // ---------------------------------------------------------------------------
-const searchLimiter = createRateLimiter(30, 10);
-const ingestLimiter = createRateLimiter(3, 0.2);
-// Star / spam toggles + deletes are single-user actions; keep a generous bucket.
-const mutationLimiter = createRateLimiter(30, 10);
-
-function clientKey(c: { req: { header: (n: string) => string | undefined } }): string {
+function clientKey(c: Context): string {
   return c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+}
+
+const searchRateLimit = rateLimitMiddleware({ capacity: 30, refillPerSec: 10, key: clientKey });
+const ingestRateLimit = rateLimitMiddleware({
+  capacity: 3,
+  refillPerSec: 0.2,
+  key: clientKey,
+  onLimit: (c) => c.json({ started: false, alreadyRunning: isIngestRunning() }, 429),
+});
+// Star / spam toggles + deletes are single-user actions; keep a generous bucket.
+const mutationRateLimit = rateLimitMiddleware({ capacity: 30, refillPerSec: 10, key: clientKey });
+
+async function parseJsonBody<T extends z.ZodType>(
+  c: Context,
+  schema: T,
+): Promise<{ ok: true; data: z.infer<T> } | { ok: false; response: Response }> {
+  let payload: unknown;
+  try {
+    payload = await c.req.json();
+  } catch {
+    return { ok: false, response: c.json({ error: 'invalid_json' }, 400) };
+  }
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success) return { ok: false, response: c.json({ error: 'invalid_body' }, 400) };
+  return { ok: true, data: parsed.data };
+}
+
+function triggerBackgroundIngest(errorLogPrefix: string): { started: boolean; alreadyRunning: boolean } {
+  if (isIngestRunning()) {
+    return { started: false, alreadyRunning: true };
+  }
+  void runIngestPass().catch((err) => console.error(errorLogPrefix, err));
+  return { started: true, alreadyRunning: false };
 }
 
 // ---------------------------------------------------------------------------
@@ -262,11 +290,8 @@ api.get(
       ...RATE_LIMITED,
     },
   }),
+  searchRateLimit,
   async (c) => {
-    if (!searchLimiter(clientKey(c))) {
-      return c.json({ error: 'rate_limited' }, 429);
-    }
-
     let params;
     try {
       const q = c.req.query();
@@ -390,21 +415,12 @@ api.put(
       ...RATE_LIMITED,
     },
   }),
+  mutationRateLimit,
   async (c) => {
-    if (!mutationLimiter(clientKey(c))) return c.json({ error: 'rate_limited' }, 429);
-    const id = c.req.param('id');
+    const parsed = await parseJsonBody(c, FavoriteRequestSchema);
+    if (!parsed.ok) return parsed.response;
 
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      return c.json({ error: 'invalid_json' }, 400);
-    }
-    const parsed = FavoriteRequestSchema.safeParse(payload);
-    if (!parsed.success) return c.json({ error: 'invalid_body' }, 400);
-    const { favorite } = parsed.data;
-
-    const body = await setMailFavorite(id, favorite);
+    const body = await setMailFavorite(c.req.param('id'), parsed.data.favorite);
     if (!body) return c.json({ error: 'not_found' }, 404);
     return c.json(body);
   },
@@ -433,17 +449,10 @@ api.put(
       ...RATE_LIMITED,
     },
   }),
+  mutationRateLimit,
   async (c) => {
-    if (!mutationLimiter(clientKey(c))) return c.json({ error: 'rate_limited' }, 429);
-
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      return c.json({ error: 'invalid_json' }, 400);
-    }
-    const parsed = SpamRequestSchema.safeParse(payload);
-    if (!parsed.success) return c.json({ error: 'invalid_body' }, 400);
+    const parsed = await parseJsonBody(c, SpamRequestSchema);
+    if (!parsed.ok) return parsed.response;
 
     const body = await setMailSpam(c.req.param('id'), parsed.data.spam);
     if (!body) return c.json({ error: 'not_found' }, 404);
@@ -471,8 +480,8 @@ api.delete(
       ...RATE_LIMITED,
     },
   }),
+  mutationRateLimit,
   async (c) => {
-    if (!mutationLimiter(clientKey(c))) return c.json({ error: 'rate_limited' }, 429);
     const id = c.req.param('id');
 
     const { deletedMails } = await deleteMailsWhere(eq(mails.id, id), '[delete]');
@@ -500,16 +509,8 @@ api.post(
       429: jsonResponse('Rate limited; nothing was started.', IngestRunResponseSchema),
     },
   }),
-  (c) => {
-    if (!ingestLimiter(clientKey(c))) {
-      return c.json({ started: false, alreadyRunning: isIngestRunning() }, 429);
-    }
-    if (isIngestRunning()) {
-      return c.json({ started: false, alreadyRunning: true });
-    }
-    void runIngestPass().catch((err) => console.error('[ingest] manual run failed', err));
-    return c.json({ started: true, alreadyRunning: false });
-  },
+  ingestRateLimit,
+  (c) => c.json(triggerBackgroundIngest('[ingest] manual run failed')),
 );
 
 // ---------------------------------------------------------------------------
@@ -543,11 +544,7 @@ app.post(
     if (!presented || !isValidApiKey(presented, [configured])) {
       return c.json({ error: 'unauthorized' }, 401);
     }
-    if (isIngestRunning()) {
-      return c.json({ started: false, alreadyRunning: true });
-    }
-    void runIngestPass().catch((err) => console.error('[signal] ingest failed', err));
-    return c.json({ started: true, alreadyRunning: false });
+    return c.json(triggerBackgroundIngest('[signal] ingest failed'));
   },
 );
 
@@ -590,14 +587,8 @@ api.put(
     },
   }),
   async (c) => {
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      return c.json({ error: 'invalid_json' }, 400);
-    }
-    const parsed = PortalSettingsSchema.safeParse(payload);
-    if (!parsed.success) return c.json({ error: 'invalid_body' }, 400);
+    const parsed = await parseJsonBody(c, PortalSettingsSchema);
+    if (!parsed.ok) return parsed.response;
     const { showRemoteImages } = parsed.data;
     await db
       .insert(settings)
@@ -663,17 +654,10 @@ api.post(
       ...RATE_LIMITED,
     },
   }),
+  mutationRateLimit,
   async (c) => {
-    if (!mutationLimiter(clientKey(c))) return c.json({ error: 'rate_limited' }, 429);
-
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      return c.json({ error: 'invalid_json' }, 400);
-    }
-    const parsed = CreateBlockRuleRequestSchema.safeParse(payload);
-    if (!parsed.success) return c.json({ error: 'invalid_body' }, 400);
+    const parsed = await parseJsonBody(c, CreateBlockRuleRequestSchema);
+    if (!parsed.ok) return parsed.response;
     const { ruleType, action, value } = parsed.data;
 
     const normalized = normalizeBlockValue(value);
@@ -713,8 +697,8 @@ api.delete(
       ...RATE_LIMITED,
     },
   }),
+  mutationRateLimit,
   async (c) => {
-    if (!mutationLimiter(clientKey(c))) return c.json({ error: 'rate_limited' }, 429);
     const id = c.req.param('id');
     const deleted = await db
       .delete(blockRules)

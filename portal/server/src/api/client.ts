@@ -9,7 +9,7 @@ import {
   apiError, clientAuth, documentation, ErrorSchema, type JoyApiEnv, notFound, onError, parseClientKeys,
 } from './joy-api';
 import { downloadAttachment, downloadRawMail, getMail, setMailFavorite } from './mail-store';
-import { createRateLimiter, MAX_JSON_BODY_BYTES, securityHeaders } from './middleware';
+import { MAX_JSON_BODY_BYTES, rateLimitMiddleware, securityHeaders } from './middleware';
 import { ID_PARAMETER, jsonBody, jsonResponse, queryParameters, RATE_LIMIT_NOTE } from './openapi';
 
 const errors = {
@@ -26,13 +26,14 @@ const limited = {
 };
 
 function rateLimit(): MiddlewareHandler<JoyApiEnv> {
-  const allow = createRateLimiter(30, 10);
-  return async (c, next) => {
-    if (!allow(c.get('caller'))) {
+  return rateLimitMiddleware<JoyApiEnv>({
+    capacity: 30,
+    refillPerSec: 10,
+    key: (c) => c.get('caller'),
+    onLimit: () => {
       throw apiError(429, 'rate_limited', 'Rate limit exceeded', { 'Retry-After': '1' });
-    }
-    await next();
-  };
+    },
+  });
 }
 
 export function createClientApp(keys: ReadonlyMap<string, string>) {

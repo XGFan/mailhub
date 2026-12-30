@@ -1,4 +1,4 @@
-import type { MiddlewareHandler } from 'hono';
+import type { Context, Env, MiddlewareHandler } from 'hono';
 
 /** Maximum JSON request body size accepted on `/api/*` and `/v1/*` (16 KiB). */
 export const MAX_JSON_BODY_BYTES = 16 * 1024;
@@ -38,5 +38,25 @@ export function createRateLimiter(capacity: number, refillPerSec: number) {
     if (b.tokens < 1) return false;
     b.tokens -= 1;
     return true;
+  };
+}
+
+export interface RateLimitOptions<E extends Env = Env> {
+  capacity: number;
+  refillPerSec: number;
+  key: (c: Context<E>) => string;
+  onLimit?: (c: Context<E>) => Response | Promise<Response>;
+}
+
+export function rateLimitMiddleware<E extends Env = Env>({
+  capacity,
+  refillPerSec,
+  key,
+  onLimit = (c) => c.json({ error: 'rate_limited' }, 429),
+}: RateLimitOptions<E>): MiddlewareHandler<E> {
+  const allow = createRateLimiter(capacity, refillPerSec);
+  return async (c, next) => {
+    if (!allow(key(c))) return onLimit(c);
+    await next();
   };
 }
