@@ -9,13 +9,13 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-joy-accent-soft text-joy-accent-text",
+        default: "bg-joy-accent-soft-bg text-joy-accent-text",
         secondary: "border-joy-border-strong text-joy-muted",
         outline: "border-joy-border-strong text-joy-muted",
-        destructive: "bg-joy-err-soft text-joy-err-text",
-        err: "bg-joy-err-soft text-joy-err-text",
-        ok: "bg-joy-ok-soft text-joy-ok-text",
-        warn: "bg-joy-warn-soft text-joy-warn-text",
+        destructive: "bg-joy-err-soft-bg text-joy-err-text",
+        err: "bg-joy-err-soft-bg text-joy-err-text",
+        ok: "bg-joy-ok-soft-bg text-joy-ok-text",
+        warn: "bg-joy-warn-soft-bg text-joy-warn-text",
         count:
           "h-4.5 min-w-4.5 justify-center rounded-full bg-joy-accent px-1.5 text-joy-on-accent tabular-nums",
         ghost: "[a&]:hover:bg-joy-hover [a&]:hover:text-joy-fg",

@@ -15,9 +15,9 @@ const buttonVariants = cva(
         "destructive-solid":
           "bg-joy-err-fill text-joy-on-err hover:opacity-90",
         outline:
-          "border border-joy-border-strong bg-joy-surface text-joy-fg hover:bg-joy-hover",
+          "border border-joy-control-border bg-joy-surface text-joy-fg hover:bg-joy-hover",
         secondary:
-          "border border-joy-border-strong bg-joy-surface text-joy-fg hover:bg-joy-hover",
+          "border border-joy-control-border bg-joy-surface text-joy-fg hover:bg-joy-hover",
         ghost:
           "text-joy-fg-secondary hover:bg-joy-hover hover:text-joy-fg",
         link: "text-joy-accent-text underline-offset-4 hover:underline",

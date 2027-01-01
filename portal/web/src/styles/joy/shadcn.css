@@ -24,7 +24,7 @@
   --accent-foreground: var(--joy-fg);
   --destructive: var(--joy-err-fill);
   --border: var(--joy-border);
-  --input: var(--joy-border-strong);
+  --input: var(--joy-control-border);
   --ring: var(--joy-focus);
   --chart-1: var(--joy-accent);
   --chart-2: var(--joy-info);
@@ -63,6 +63,7 @@
   --color-joy-selected: var(--joy-selected);
   --color-joy-border: var(--joy-border);
   --color-joy-border-strong: var(--joy-border-strong);
+  --color-joy-control-border: var(--joy-control-border);
   --color-joy-fg: var(--joy-fg);
   --color-joy-fg-secondary: var(--joy-fg-secondary);
   --color-joy-muted: var(--joy-muted);
@@ -72,16 +73,20 @@
   --color-joy-on-accent: var(--joy-on-accent);
   --color-joy-accent-text: var(--joy-accent-text);
   --color-joy-accent-soft: var(--joy-accent-soft);
+  --color-joy-accent-soft-bg: var(--joy-accent-soft-bg);
   --color-joy-focus: var(--joy-focus);
   --color-joy-ok: var(--joy-ok);
   --color-joy-ok-text: var(--joy-ok-text);
   --color-joy-ok-soft: var(--joy-ok-soft);
+  --color-joy-ok-soft-bg: var(--joy-ok-soft-bg);
   --color-joy-warn: var(--joy-warn);
   --color-joy-warn-text: var(--joy-warn-text);
   --color-joy-warn-soft: var(--joy-warn-soft);
+  --color-joy-warn-soft-bg: var(--joy-warn-soft-bg);
   --color-joy-err: var(--joy-err);
   --color-joy-err-text: var(--joy-err-text);
   --color-joy-err-soft: var(--joy-err-soft);
+  --color-joy-err-soft-bg: var(--joy-err-soft-bg);
   --color-joy-err-fill: var(--joy-err-fill);
   --color-joy-on-err: var(--joy-on-err);
   --color-joy-info: var(--joy-info);

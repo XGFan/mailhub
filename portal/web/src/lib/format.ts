@@ -58,12 +58,30 @@ export function initials(name: string | undefined, addr: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-/** A stable, pleasant HSL color derived from a string (for avatars). */
+/**
+ * Curated 12-color avatar palette verified to deliver >= 5.6:1 contrast
+ * against white (#ffffff) initials (WCAG 2.2 SC 1.4.3).
+ */
+export const AVATAR_PALETTE = [
+  '#b83b3b', // joy-allow: WCAG AA verified avatar palette
+  '#a64b17', // joy-allow: WCAG AA verified avatar palette
+  '#856000', // joy-allow: WCAG AA verified avatar palette
+  '#4d6b18', // joy-allow: WCAG AA verified avatar palette
+  '#1c7447', // joy-allow: WCAG AA verified avatar palette
+  '#15726d', // joy-allow: WCAG AA verified avatar palette
+  '#1d6d8c', // joy-allow: WCAG AA verified avatar palette
+  '#2c61b5', // joy-allow: WCAG AA verified avatar palette
+  '#5258c4', // joy-allow: WCAG AA verified avatar palette
+  '#754bb8', // joy-allow: WCAG AA verified avatar palette
+  '#9b3f96', // joy-allow: WCAG AA verified avatar palette
+  '#ad3968', // joy-allow: WCAG AA verified avatar palette
+] as const;
+
+/** A stable, WCAG AA contrast-verified color derived from a string (for avatars). */
 export function colorFromString(input: string): string {
   let hash = 0;
   for (let i = 0; i < input.length; i++) {
     hash = input.charCodeAt(i) + ((hash << 5) - hash);
   }
-  const hue = Math.abs(hash) % 360;
-  return `hsl(${hue} 52% 42%)`; // joy-allow: per-sender deterministic avatar background hue
+  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
 }
