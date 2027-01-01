@@ -13,9 +13,9 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { BlockRuleType, RuleAction } from '@mailhub/shared';
+import { domainOf } from '@mailhub/shared/block-rules';
 import { ApiError, api } from '@/lib/api';
 import { addRuleAndToast, setSpamAndToast } from '@/lib/block-actions';
-import { domainOf } from '@/lib/block-rules';
 import { useMailDetail } from '@/hooks/use-mail-detail';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

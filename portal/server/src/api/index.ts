@@ -28,6 +28,7 @@ import {
   SpamRequestSchema,
   SpamResponseSchema,
 } from '@mailhub/shared';
+import { isValidBlockValue, normalizeBlockValue } from '@mailhub/shared/block-rules';
 import { count, desc, eq, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -37,7 +38,6 @@ import { z } from 'zod';
 import { config } from '../config';
 import { db } from '../db/client';
 import { blockRules, mails, settings } from '../db/schema';
-import { isValidBlockValue, normalizeBlockValue } from '../ingest-helpers';
 import { isIngestRunning, runIngestPass } from '../ingestor';
 import { headBucket } from '../r2';
 import {

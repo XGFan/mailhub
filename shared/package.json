@@ -10,6 +10,10 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./block-rules": {
+      "types": "./src/block-rules.ts",
+      "default": "./src/block-rules.ts"
     }
   },
   "scripts": {

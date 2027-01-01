@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { domainOf } from '@mailhub/shared/block-rules';
 import type { ParsedAttachment } from './parser';
 
 /**
@@ -137,8 +138,9 @@ export function buildCidMap(attachments: ParsedAttachment[]): Record<string, str
 }
 
 // ---------------------------------------------------------------------------
-// Block (拒收) / allow rules — pure matching + value validation, shared by the
-// ingestor and the block-rules route so both agree on semantics.
+// Block (拒收) / allow rules — pure matching used by the ingestor.
+// Normalization, domain extraction, and value validation live in
+// `@mailhub/shared/block-rules` so the server and web UI agree on semantics.
 // ---------------------------------------------------------------------------
 
 /** The minimal shape of a rule the matcher needs (a DB row is a superset). */
@@ -156,18 +158,12 @@ export interface RuleSubject {
   verifiedDomain: string | null;
 }
 
-/** Lowercased address domain, or null if `addr` carries no `@`. */
-function addrDomain(addr: string): string | null {
-  const at = addr.lastIndexOf('@');
-  return at === -1 ? null : addr.slice(at + 1);
-}
-
 /** How specifically a rule matches (higher wins), or -1 when it does not. */
 function matchRank(rule: MailRule, from: string, to: string): number {
   const value = rule.value.toLowerCase();
   if (rule.ruleType === 'recipient') return to === value ? 0 : -1;
   if (rule.ruleType === 'address') return from === value ? Infinity : -1;
-  const domain = addrDomain(from);
+  const domain = domainOf(from);
   const matches =
     rule.ruleType === 'domain' &&
     domain !== null &&
@@ -191,7 +187,7 @@ export function matchRules(
 ): 'block' | 'allow' | null {
   const from = mail.fromAddr?.trim().toLowerCase() ?? '';
   const to = mail.toAddr?.trim().toLowerCase() ?? '';
-  const verified = mail.verifiedDomain !== null && addrDomain(from) === mail.verifiedDomain;
+  const verified = mail.verifiedDomain !== null && domainOf(from) === mail.verifiedDomain;
 
   let action: 'block' | 'allow' | null = null;
   let best = -1;
@@ -203,42 +199,4 @@ export function matchRules(
     action = rule.action === 'allow' ? 'allow' : 'block';
   }
   return action;
-}
-
-/** Trim + lowercase a raw block-rule value into its canonical stored form. */
-export function normalizeBlockValue(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-/** A plausible bare domain: dotted, no `@`, sane charset, no leading/trailing/`..`. */
-function isPlausibleDomain(domain: string): boolean {
-  return (
-    domain.length > 0 &&
-    domain.includes('.') &&
-    /^[a-z0-9.-]+$/.test(domain) &&
-    !domain.startsWith('.') &&
-    !domain.endsWith('.') &&
-    !domain.includes('..')
-  );
-}
-
-/**
- * Validate an already-normalized (trimmed + lowercased) block-rule value for its
- * type. `address` and `recipient` need a single `@` with a non-empty local part and a plausible
- * domain; `domain` needs a bare plausible domain (no `@`). Rejects any internal
- * whitespace. Returns false for an unknown rule type.
- */
-export function isValidBlockValue(ruleType: string, value: string): boolean {
-  if (!value || /\s/.test(value)) return false;
-  if (ruleType === 'address' || ruleType === 'recipient') {
-    const at = value.indexOf('@');
-    if (at === -1 || at !== value.lastIndexOf('@')) return false;
-    const local = value.slice(0, at);
-    const domain = value.slice(at + 1);
-    return local.length > 0 && isPlausibleDomain(domain);
-  }
-  if (ruleType === 'domain') {
-    return !value.includes('@') && isPlausibleDomain(value);
-  }
-  return false;
 }

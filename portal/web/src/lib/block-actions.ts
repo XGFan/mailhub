@@ -1,7 +1,7 @@
 import { toast } from 'sonner';
 import type { BlockRuleType, RuleAction } from '@mailhub/shared';
+import { normalizeBlockValue } from '@mailhub/shared/block-rules';
 import { ApiError, api } from '@/lib/api';
-import { normalizeBlockValue } from '@/lib/block-rules';
 
 /** The mail a rule action was launched from (row menu / reading pane). */
 export interface RuleSourceMail {

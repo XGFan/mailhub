@@ -5,7 +5,9 @@
  * shape. The portal backend (portal/server) validates request bodies with them
  * and generates its OpenAPI document (served at `GET /api/openapi.json`) from
  * them, field descriptions included; the web client (portal/web) imports only
- * the inferred types (`import type`), so zod never reaches its bundle.
+ * the inferred types (`import type`) from this root entry so zod never reaches
+ * its bundle (Zod-free subpaths such as `@mailhub/shared/block-rules` may be
+ * imported at runtime).
  *
  * Field semantics are derived from the approved plan (§5.3 API / §5.4 data
  * model). Notably, `toAddr` is the *envelope* recipient (what the address

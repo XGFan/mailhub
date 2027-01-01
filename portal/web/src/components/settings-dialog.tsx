@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Settings, Trash2 } from 'lucide-react';
 import type { BlockRuleType, RuleAction } from '@mailhub/shared';
+import { normalizeBlockValue } from '@mailhub/shared/block-rules';
 import { ApiError, getStoredApiKey, setStoredApiKey } from '@/lib/api';
-import { normalizeBlockValue, validateBlockValue } from '@/lib/block-rules';
+import { validateBlockValue } from '@/lib/block-rules';
 import { useBlockRules, type BlockRulesState } from '@/hooks/use-block-rules';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

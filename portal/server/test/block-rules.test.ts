@@ -6,13 +6,9 @@
  * match evilfoo.com), malformed addresses (no `@` must never throw or match a
  * domain rule), rule precedence, and forged senders not benefiting from allow rules.
  */
+import { isValidBlockValue, normalizeBlockValue } from '@mailhub/shared/block-rules';
 import { describe, expect, it } from 'vitest';
-import {
-  isValidBlockValue,
-  type MailRule,
-  matchRules,
-  normalizeBlockValue,
-} from '../src/ingest-helpers';
+import { type MailRule, matchRules } from '../src/ingest-helpers';
 
 const addr = (value: string, action = 'block'): MailRule => ({ ruleType: 'address', action, value });
 const domain = (value: string, action = 'block'): MailRule => ({ ruleType: 'domain', action, value });
