@@ -27,6 +27,13 @@ describe('buildMailSrcDoc (AC6/AC6b)', () => {
     expect(doc).toContain("default-src 'none'");
     expect(doc).not.toContain('script-src');
   });
+
+  it('uses rem units for body font size and padding so browser text scaling applies', () => {
+    const doc = buildMailSrcDoc(body, false);
+    expect(doc).toContain('padding:1rem');
+    expect(doc).toContain('body{font:0.875rem/1.6');
+    expect(doc).not.toContain('font:14px/1.6');
+  });
 });
 
 describe('escapeRegExp (search highlight safety)', () => {

@@ -22,8 +22,8 @@ export function AppHeader({
   onShowRemoteImagesChange,
 }: Props) {
   return (
-    <header className="h-(--joy-header) shrink-0 border-b border-joy-border bg-joy-bg">
-      <div className="flex h-full items-center gap-3 px-4">
+    <header className="flex min-h-(--joy-header) shrink-0 items-center border-b border-joy-border bg-joy-bg">
+      <div className="flex w-full items-center gap-3 px-4 py-1.5">
         <div className="flex shrink-0 items-center gap-2">
           <span className="flex size-7 items-center justify-center rounded-md bg-joy-accent text-joy-on-accent">
             <Mail className="size-4" />
