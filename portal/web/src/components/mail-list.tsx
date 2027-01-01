@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { MailListItem, MailSort, SearchField } from '@mailhub/shared';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -36,6 +37,7 @@ import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { MailListRow } from '@/components/mail-list-item';
 import { EmptyInboxState, ErrorState, ListSkeleton, NoResultsState } from '@/components/states';
+import { getMailFilterSummary } from '@/lib/mail-filter';
 import { cn } from '@/lib/utils';
 
 const FIELDS: { value: SearchField; label: string }[] = [
@@ -210,7 +212,12 @@ export function MailList(props: Props) {
 
   const selectedItems = items.filter((i) => selectedIds.has(i.id));
   const allChecked = items.length > 0 && items.every((i) => selectedIds.has(i.id));
-  const filterActive = favoriteOnly || includeSpam || field !== 'all';
+  const { activeFilterCount, filterLabel } = getMailFilterSummary({
+    field,
+    favoriteOnly,
+    includeSpam,
+  });
+  const filterActive = activeFilterCount > 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -294,11 +301,19 @@ export function MailList(props: Props) {
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label="Filter"
-                  title="Filter"
-                  className={cn(filterActive && 'bg-joy-accent-soft text-joy-accent-text')}
+                  aria-label={filterLabel}
+                  title={filterLabel}
+                  className={cn(
+                    filterActive &&
+                      'w-auto gap-1.5 border border-joy-border-strong bg-joy-accent-soft px-2 text-joy-accent-text',
+                  )}
                 >
-                  <ListFilter className="size-4" />
+                  <ListFilter aria-hidden="true" className="size-4" />
+                  {filterActive && (
+                    <Badge variant="count" aria-hidden="true">
+                      {activeFilterCount}
+                    </Badge>
+                  )}
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
