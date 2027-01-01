@@ -186,34 +186,51 @@ async function safeUnlink(p: string | null, logPrefix: string): Promise<boolean>
   }
 }
 
+export const DEFAULT_DELETE_BATCH_SIZE = 500;
+
 /**
- * Delete all mails matching `where` along with their cascaded attachment rows
- * and on-disk raw/attachment files. Attachment paths are collected before
- * deleting from `mails` because `attachments.mailId` cascades on delete.
+ * Delete all mails matching `where` in bounded batches along with their
+ * cascaded attachment rows and on-disk raw/attachment files. Attachment paths
+ * are collected before deleting from `mails` because `attachments.mailId`
+ * cascades on delete.
  */
 export async function deleteMailsWhere(
   where: SQL,
   logPrefix: string,
+  batchSize: number = DEFAULT_DELETE_BATCH_SIZE,
 ): Promise<DeleteMailsResult> {
-  const matched = await db
-    .select({ id: mails.id, rawPath: mails.rawPath })
-    .from(mails)
-    .where(where);
-  if (matched.length === 0) return { deletedMails: 0, deletedFiles: 0 };
+  const effectiveBatchSize =
+    Number.isNaN(batchSize) || batchSize === Infinity
+      ? DEFAULT_DELETE_BATCH_SIZE
+      : Math.max(1, Math.floor(batchSize));
 
-  const ids = matched.map((m) => m.id);
-
-  // Gather attachment file paths BEFORE deleting rows (the delete cascades).
-  const atts = await db
-    .select({ storagePath: attachments.storagePath })
-    .from(attachments)
-    .where(inArray(attachments.mailId, ids));
-
-  await db.delete(mails).where(inArray(mails.id, ids));
-
+  let deletedMails = 0;
   let deletedFiles = 0;
-  for (const a of atts) if (await safeUnlink(a.storagePath, logPrefix)) deletedFiles++;
-  for (const m of matched) if (await safeUnlink(m.rawPath, logPrefix)) deletedFiles++;
 
-  return { deletedMails: matched.length, deletedFiles };
+  for (;;) {
+    const matched = await db
+      .select({ id: mails.id, rawPath: mails.rawPath })
+      .from(mails)
+      .where(where)
+      .limit(effectiveBatchSize);
+    if (matched.length === 0) break;
+
+    const ids = matched.map((m) => m.id);
+
+    // Gather attachment file paths BEFORE deleting rows (the delete cascades).
+    const atts = await db
+      .select({ storagePath: attachments.storagePath })
+      .from(attachments)
+      .where(inArray(attachments.mailId, ids));
+
+    await db.delete(mails).where(inArray(mails.id, ids));
+
+    for (const a of atts) if (await safeUnlink(a.storagePath, logPrefix)) deletedFiles++;
+    for (const m of matched) if (await safeUnlink(m.rawPath, logPrefix)) deletedFiles++;
+
+    deletedMails += matched.length;
+    if (matched.length < effectiveBatchSize) break;
+  }
+
+  return { deletedMails, deletedFiles };
 }

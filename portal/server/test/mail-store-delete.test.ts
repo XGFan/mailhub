@@ -8,10 +8,11 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../src/api/index';
-import { deleteMailsWhere } from '../src/api/mail-store';
+import { DEFAULT_DELETE_BATCH_SIZE, deleteMailsWhere } from '../src/api/mail-store';
 import { db, pool } from '../src/db/client';
 import { attachments, mails } from '../src/db/schema';
 import { purgeExpired } from '../src/purge';
@@ -34,24 +35,61 @@ afterAll(async () => {
   await pool.end().catch(() => {});
 });
 
+const pgDialect = new PgDialect();
+
 function mockDbDeletion(
   mailRows: Array<{ id: string; rawPath: string | null }>,
-  attachmentRows: Array<{ storagePath: string }> = [],
+  attachmentRows: Array<{ mailId?: string; storagePath: string }> = [],
 ) {
   const events: string[] = [];
+  const selectLimits: number[] = [];
+  const attachmentInArraySizes: number[] = [];
+  const deleteInArraySizes: number[] = [];
+
+  const remainingMails = new Map(mailRows.map((m) => [m.id, m]));
+  const attachmentsByMail = new Map<string, Array<{ storagePath: string }>>();
+  let unscopedAttachments: Array<{ storagePath: string }> = [];
+  for (const att of attachmentRows) {
+    if (att.mailId !== undefined) {
+      const list = attachmentsByMail.get(att.mailId);
+      if (list) list.push({ storagePath: att.storagePath });
+      else attachmentsByMail.set(att.mailId, [{ storagePath: att.storagePath }]);
+    } else {
+      unscopedAttachments.push({ storagePath: att.storagePath });
+    }
+  }
 
   const selectSpy = vi.spyOn(db, 'select').mockImplementation(
     () =>
       ({
         from: (table: unknown) => ({
-          where: async () => {
+          where: (condition: SQL) => {
             if (table === mails) {
-              events.push('select:mails');
-              return mailRows;
+              return {
+                limit: async (limit: number) => {
+                  events.push('select:mails');
+                  selectLimits.push(limit);
+                  const batch: Array<{ id: string; rawPath: string | null }> = [];
+                  for (const row of remainingMails.values()) {
+                    batch.push(row);
+                    if (batch.length >= limit) break;
+                  }
+                  return batch;
+                },
+              };
             }
             if (table === attachments) {
-              events.push('select:attachments');
-              return attachmentRows;
+              return (async () => {
+                events.push('select:attachments');
+                const { params } = pgDialect.sqlToQuery(condition);
+                attachmentInArraySizes.push(params.length);
+                const matched: Array<{ storagePath: string }> = [...unscopedAttachments];
+                for (const id of params) {
+                  const list = attachmentsByMail.get(String(id));
+                  if (list) matched.push(...list);
+                }
+                return matched;
+              })();
             }
             throw new Error('unexpected table in select');
           },
@@ -62,9 +100,17 @@ function mockDbDeletion(
   const deleteSpy = vi.spyOn(db, 'delete').mockImplementation(
     (table: unknown) =>
       ({
-        where: async () => {
+        where: async (condition: SQL) => {
           if (table === mails) {
             events.push('delete:mails');
+            const { params } = pgDialect.sqlToQuery(condition);
+            deleteInArraySizes.push(params.length);
+            for (const id of params) {
+              const key = String(id);
+              remainingMails.delete(key);
+              attachmentsByMail.delete(key);
+            }
+            unscopedAttachments = [];
             return [];
           }
           throw new Error('unexpected table in delete');
@@ -72,7 +118,15 @@ function mockDbDeletion(
       }) as never,
   );
 
-  return { events, selectSpy, deleteSpy };
+  return {
+    events,
+    selectLimits,
+    attachmentInArraySizes,
+    deleteInArraySizes,
+    remainingMails,
+    selectSpy,
+    deleteSpy,
+  };
 }
 
 describe('deleteMailsWhere', () => {
@@ -142,6 +196,125 @@ describe('deleteMailsWhere', () => {
     expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(errorSpy.mock.calls[0][0]).toBe(`[delete] failed to unlink ${dirPath}`);
     expect((errorSpy.mock.calls[0][1] as NodeJS.ErrnoException).code).not.toBe('ENOENT');
+  });
+
+  it('chunks multi-batch purges and exits early on a partial final batch', async () => {
+    const mailRows = await Promise.all(
+      Array.from({ length: 5 }, async (_, i) => {
+        const rawPath = path.join(tmpDir, `mail-${i}.eml`);
+        await writeFile(rawPath, `raw-${i}`);
+        return { id: `00000000-0000-4000-8000-00000000000${i + 1}`, rawPath };
+      }),
+    );
+    const att0 = path.join(tmpDir, 'att-0.bin');
+    const att4 = path.join(tmpDir, 'att-4.bin');
+    await writeFile(att0, 'a0');
+    await writeFile(att4, 'a4');
+
+    const { events, selectLimits, attachmentInArraySizes, deleteInArraySizes, remainingMails } =
+      mockDbDeletion(mailRows, [
+        { mailId: mailRows[0].id, storagePath: att0 },
+        { mailId: mailRows[4].id, storagePath: att4 },
+      ]);
+
+    const result = await deleteMailsWhere(eq(mails.isFavorite, false), '[purge]', 2);
+
+    expect(result).toEqual({ deletedMails: 5, deletedFiles: 7 });
+    expect(remainingMails.size).toBe(0);
+    expect(selectLimits).toEqual([2, 2, 2]);
+    expect(attachmentInArraySizes).toEqual([2, 2, 1]);
+    expect(deleteInArraySizes).toEqual([2, 2, 1]);
+    expect(events).toEqual([
+      'select:mails',
+      'select:attachments',
+      'delete:mails',
+      'select:mails',
+      'select:attachments',
+      'delete:mails',
+      'select:mails',
+      'select:attachments',
+      'delete:mails',
+    ]);
+    for (const m of mailRows) expect(existsSync(m.rawPath)).toBe(false);
+    expect(existsSync(att0)).toBe(false);
+    expect(existsSync(att4)).toBe(false);
+  });
+
+  it('terminates cleanly when total rows are an exact multiple of batchSize', async () => {
+    const mailRows = Array.from({ length: 4 }, (_, i) => ({
+      id: `00000000-0000-4000-8000-00000000001${i}`,
+      rawPath: null,
+    }));
+
+    const { events, selectLimits, attachmentInArraySizes, deleteInArraySizes, remainingMails } =
+      mockDbDeletion(mailRows);
+
+    const result = await deleteMailsWhere(eq(mails.isFavorite, false), '[purge]', 2);
+
+    expect(result).toEqual({ deletedMails: 4, deletedFiles: 0 });
+    expect(remainingMails.size).toBe(0);
+    expect(selectLimits).toEqual([2, 2, 2]);
+    expect(attachmentInArraySizes).toEqual([2, 2]);
+    expect(deleteInArraySizes).toEqual([2, 2]);
+    expect(events).toEqual([
+      'select:mails',
+      'select:attachments',
+      'delete:mails',
+      'select:mails',
+      'select:attachments',
+      'delete:mails',
+      'select:mails',
+    ]);
+  });
+
+  it('clamps batchSize values below 1 to 1 and falls back on non-finite values', async () => {
+    const twoMails = [
+      { id: MAIL_ID_1, rawPath: null },
+      { id: MAIL_ID_2, rawPath: null },
+    ];
+
+    const zeroMock = mockDbDeletion(twoMails);
+    const zeroResult = await deleteMailsWhere(eq(mails.isFavorite, false), '[purge]', 0);
+    expect(zeroResult).toEqual({ deletedMails: 2, deletedFiles: 0 });
+    expect(zeroMock.selectLimits).toEqual([1, 1, 1]);
+    expect(zeroMock.deleteInArraySizes).toEqual([1, 1]);
+
+    vi.restoreAllMocks();
+    const negMock = mockDbDeletion(twoMails);
+    const negResult = await deleteMailsWhere(eq(mails.isFavorite, false), '[purge]', -5);
+    expect(negResult).toEqual({ deletedMails: 2, deletedFiles: 0 });
+    expect(negMock.selectLimits).toEqual([1, 1, 1]);
+
+    vi.restoreAllMocks();
+    const nanMock = mockDbDeletion(twoMails);
+    const nanResult = await deleteMailsWhere(eq(mails.isFavorite, false), '[purge]', Number.NaN);
+    expect(nanResult).toEqual({ deletedMails: 2, deletedFiles: 0 });
+    expect(nanMock.selectLimits).toEqual([DEFAULT_DELETE_BATCH_SIZE]);
+  });
+
+  it('processes a 70,000-row backlog with every inArray call bounded by DEFAULT_DELETE_BATCH_SIZE', async () => {
+    const totalRows = 70_000;
+    const mailRows = Array.from({ length: totalRows }, (_, i) => ({
+      id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      rawPath: null,
+    }));
+
+    const { selectLimits, attachmentInArraySizes, deleteInArraySizes, remainingMails } =
+      mockDbDeletion(mailRows);
+
+    const result = await deleteMailsWhere(eq(mails.isFavorite, false), '[purge]');
+
+    expect(result).toEqual({ deletedMails: totalRows, deletedFiles: 0 });
+    expect(remainingMails.size).toBe(0);
+    expect(deleteInArraySizes).toHaveLength(totalRows / DEFAULT_DELETE_BATCH_SIZE);
+    expect(attachmentInArraySizes).toHaveLength(totalRows / DEFAULT_DELETE_BATCH_SIZE);
+    expect(selectLimits.every((limit) => limit === DEFAULT_DELETE_BATCH_SIZE)).toBe(true);
+    expect(
+      attachmentInArraySizes.every((size) => size > 0 && size <= DEFAULT_DELETE_BATCH_SIZE),
+    ).toBe(true);
+    expect(deleteInArraySizes.every((size) => size > 0 && size <= DEFAULT_DELETE_BATCH_SIZE)).toBe(
+      true,
+    );
   });
 });
 
