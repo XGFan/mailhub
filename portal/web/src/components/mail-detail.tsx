@@ -12,11 +12,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { BlockRuleType, RuleAction } from '@mailhub/shared';
+import type { BlockRuleType, MailDetail, RuleAction } from '@mailhub/shared';
 import { ApiError, api } from '@/lib/api';
 import { addRuleAndToast, setSpamAndToast } from '@/lib/block-actions';
 import { domainOf } from '@/lib/block-rules';
-import { useMailDetail } from '@/hooks/use-mail-detail';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -43,14 +42,17 @@ import { colorFromString, formatFullDate, initials } from '@/lib/format';
 
 interface Props {
   id: string | null;
-  /** Bumped by the app when the open mail changed elsewhere; refetches it. */
-  version: number;
+  data: MailDetail | null;
+  isLoading: boolean;
+  isError: boolean;
+  errorMessage: string | null;
+  onRetry: () => void;
   /** Global "show remote images" setting; per-mail override is additive. */
   showRemoteImages: boolean;
   isMobile: boolean;
   onBack: () => void;
-  /** Called after a star toggle succeeds so the list can resync. */
-  onFavoriteChanged: () => void;
+  /** Called after a star toggle succeeds with the server's authoritative state. */
+  onFavoriteChanged: (id: string, isFavorite: boolean) => void;
   /** Called after a successful delete so the caller can clear selection + resync. */
   onDeleted: (id: string) => void;
   /** Called after this mail moved to or out of spam. */
@@ -59,7 +61,11 @@ interface Props {
 
 export function MailDetailPane({
   id,
-  version,
+  data,
+  isLoading,
+  isError,
+  errorMessage,
+  onRetry,
   showRemoteImages,
   isMobile,
   onBack,
@@ -67,7 +73,6 @@ export function MailDetailPane({
   onDeleted,
   onSpamChanged,
 }: Props) {
-  const { data, isStale, isLoading, isError, errorMessage, reload } = useMailDetail(id, version);
   const [remoteOverride, setRemoteOverride] = useState(false);
   // Optimistic star state so the toggle feels instant; null ⇒ use server value.
   const [favoriteOverride, setFavoriteOverride] = useState<boolean | null>(null);
@@ -90,10 +95,11 @@ export function MailDetailPane({
     const next = !(favoriteOverride ?? data.isFavorite);
     setFavoriteOverride(next);
     try {
-      await api.setFavorite(data.id, next);
-      onFavoriteChanged();
+      const res = await api.setFavorite(data.id, next);
+      setFavoriteOverride(null);
+      onFavoriteChanged(res.id, res.isFavorite);
     } catch (err) {
-      setFavoriteOverride(!next); // revert
+      setFavoriteOverride(null); // revert
       toast.error(err instanceof ApiError ? err.message : 'Failed to update star');
     }
   }
@@ -143,7 +149,7 @@ export function MailDetailPane({
   if (isError || !data) {
     return (
       <Frame isMobile={isMobile} onBack={onBack}>
-        <ErrorState message={errorMessage} onRetry={reload} />
+        <ErrorState message={errorMessage} onRetry={onRetry} />
       </Frame>
     );
   }
@@ -169,8 +175,6 @@ export function MailDetailPane({
                 variant="ghost"
                 size="icon"
                 onClick={handleToggleFavorite}
-                // A pending refetch would overwrite a newer star.
-                disabled={isStale}
                 aria-label={isFavorite ? 'Unstar' : 'Star'}
                 aria-pressed={isFavorite}
                 title={isFavorite ? 'Remove from Starred' : 'Add to Starred'}
@@ -189,8 +193,6 @@ export function MailDetailPane({
                   <Button
                     variant="ghost"
                     size="icon"
-                    // Its actions depend on the mail's current star and spam state.
-                    disabled={isStale}
                     aria-label="Spam and rules"
                     title="Spam and rules"
                     className="text-joy-muted hover:text-joy-err-text"

@@ -1,24 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { MailDetail } from '@mailhub/shared';
 import { ApiError, api } from '@/lib/api';
+import { patchMailDetail, type MailFlagPatch } from '@/lib/mail-state';
 
 export interface MailDetailState {
   data: MailDetail | null;
-  /** `data` predates the requested `version`; a refetch is under way. */
-  isStale: boolean;
   isLoading: boolean;
   isError: boolean;
   errorMessage: string | null;
   reload: () => void;
+  patch: (id: string, patch: MailFlagPatch) => void;
 }
 
-/**
- * Fetch a single mail's full detail. Passing `null` clears the state; a changed
- * `version` refetches the same mail.
- */
-export function useMailDetail(id: string | null, version: number): MailDetailState {
+/** Fetch a single mail's full detail. Passing `null` clears the state. */
+export function useMailDetail(id: string | null): MailDetailState {
   const [data, setData] = useState<MailDetail | null>(null);
-  const [dataVersion, setDataVersion] = useState(version);
   const [isLoading, setIsLoading] = useState(false);
   const [isError, setIsError] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -40,7 +36,6 @@ export function useMailDetail(id: string | null, version: number): MailDetailSta
       .getMail(id, ctrl.signal)
       .then((res) => {
         setData(res);
-        setDataVersion(version);
         setIsLoading(false);
       })
       .catch((err: unknown) => {
@@ -50,14 +45,20 @@ export function useMailDetail(id: string | null, version: number): MailDetailSta
         setIsLoading(false);
       });
     return () => ctrl.abort();
-  }, [id, version, reloadKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, reloadKey]);
+
+  const reload = useCallback(() => setReloadKey((k) => k + 1), []);
+  const patch = useCallback((targetId: string, flagPatch: MailFlagPatch) => {
+    setData((prev) => patchMailDetail(prev, targetId, flagPatch));
+  }, []);
 
   return {
     data,
-    isStale: dataVersion !== version,
     isLoading,
     isError,
     errorMessage,
-    reload: () => setReloadKey((k) => k + 1),
+    reload,
+    patch,
   };
 }

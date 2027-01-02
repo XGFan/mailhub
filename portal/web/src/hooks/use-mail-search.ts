@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { SearchResponse } from '@mailhub/shared';
 import { ApiError, api, type SearchParams } from '@/lib/api';
+import { patchSearchItems, type MailFlagPatch } from '@/lib/mail-state';
 
 export interface MailSearchState {
   data: SearchResponse | null;
@@ -8,6 +9,8 @@ export interface MailSearchState {
   isError: boolean;
   errorMessage: string | null;
   refetch: () => void;
+  patchItem: (id: string, patch: MailFlagPatch) => void;
+  patchItems: (patches: ReadonlyMap<string, MailFlagPatch>) => void;
 }
 
 /** Fetch the paginated mail list; refetches when any search param changes. */
@@ -48,11 +51,21 @@ export function useMailSearch(params: SearchParams): MailSearchState {
     reloadKey,
   ]);
 
+  const refetch = useCallback(() => setReloadKey((k) => k + 1), []);
+  const patchItems = useCallback((patches: ReadonlyMap<string, MailFlagPatch>) => {
+    setData((prev) => patchSearchItems(prev, patches));
+  }, []);
+  const patchItem = useCallback((id: string, patch: MailFlagPatch) => {
+    setData((prev) => patchSearchItems(prev, new Map([[id, patch]])));
+  }, []);
+
   return {
     data,
     isLoading,
     isError,
     errorMessage,
-    refetch: () => setReloadKey((k) => k + 1),
+    refetch,
+    patchItem,
+    patchItems,
   };
 }

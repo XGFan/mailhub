@@ -3,8 +3,16 @@ import { PanelLeftOpen } from 'lucide-react';
 import { toast } from 'sonner';
 import type { MailSort, SearchField } from '@mailhub/shared';
 import { ApiError, api } from '@/lib/api';
+import {
+  buildFilterKey,
+  deriveEffectivePage,
+  shouldRefetchAfterIngest,
+  type MailFlagPatch,
+  type PageState,
+} from '@/lib/mail-state';
 import { useDebouncedValue } from '@/hooks/use-debounce';
 import { useIsMobile } from '@/hooks/use-media-query';
+import { useMailDetail } from '@/hooks/use-mail-detail';
 import { useMailSearch } from '@/hooks/use-mail-search';
 import { useSelectedMail } from '@/hooks/use-selected-mail';
 import { MAX_LIST_WIDTH, MIN_LIST_WIDTH, useResizableWidth } from '@/hooks/use-resizable-width';
@@ -26,11 +34,9 @@ export default function App() {
   const [includeSpam, setIncludeSpam] = useState(false);
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [sort, setSort] = useState<MailSort>('date-desc');
-  const [page, setPage] = useState(1);
   // Lives in the URL hash so a reload reopens the same mail.
   const [selectedId, setSelectedId] = useSelectedMail();
   const [activeIndex, setActiveIndex] = useState(0);
-  const [detailVersion, setDetailVersion] = useState(0);
   const [isFetching, setIsFetching] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -47,27 +53,37 @@ export default function App() {
     DEFAULT_LIST_WIDTH,
   );
 
+  const filterKey = buildFilterKey({
+    debouncedQuery,
+    field,
+    sort,
+    includeSpam,
+    favoriteOnly,
+  });
+  const [pageState, setPageState] = useState<PageState>(() => ({ page: 1, filterKey }));
+  const effectivePage = deriveEffectivePage(pageState, filterKey);
+  if (pageState.filterKey !== filterKey) {
+    setPageState({ page: 1, filterKey });
+  }
+
   const params = useMemo(
     () => ({
       q: debouncedQuery || undefined,
       field,
       sort,
-      page,
+      page: effectivePage,
       pageSize: PAGE_SIZE,
       includeSpam,
       favorite: favoriteOnly || undefined,
     }),
-    [debouncedQuery, field, sort, page, includeSpam, favoriteOnly],
+    [debouncedQuery, field, sort, effectivePage, includeSpam, favoriteOnly],
   );
 
-  const { data, isLoading, isError, errorMessage, refetch } = useMailSearch(params);
+  const { data, isLoading, isError, errorMessage, refetch, patchItem, patchItems } =
+    useMailSearch(params);
+  const detail = useMailDetail(selectedId);
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
-
-  // Reset to the first page whenever the query or filters change.
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedQuery, field, sort, includeSpam, favoriteOnly]);
 
   // Clamp the keyboard-active row to the current result set.
   useEffect(() => {
@@ -79,7 +95,7 @@ export default function App() {
   // rows the batch buttons can't act on.
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [page]);
+  }, [effectivePage]);
 
   // A mail restored from the URL is opened before the list has loaded, so park
   // the keyboard cursor on its row once it shows up. Only for that first
@@ -114,7 +130,7 @@ export default function App() {
       } else {
         toast.success('Fetch started');
       }
-      refetch();
+      if (shouldRefetchAfterIngest(res)) refetch();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Failed to fetch mail');
     } finally {
@@ -150,13 +166,19 @@ export default function App() {
     });
   }
 
-  // Star toggle from a list row / row menu. Persist then resync the list so
-  // unstarred mail leaves the Starred filter.
+  // Apply an authoritative star change in place; only refetch when unstarring
+  // inside the Starred filter so pagination and total counts stay exact.
+  function handleFavoriteChanged(id: string, isFavorite: boolean) {
+    patchItem(id, { isFavorite });
+    detail.patch(id, { isFavorite });
+    if (latest.current.favoriteOnly && !isFavorite) refetch();
+  }
+
+  // Star toggle from a list row / row menu.
   async function handleToggleFavorite(id: string, next: boolean) {
     try {
-      await api.setFavorite(id, next);
-      refetch();
-      syncDetail([id]);
+      const res = await api.setFavorite(id, next);
+      handleFavoriteChanged(res.id, res.isFavorite);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Failed to update star');
     }
@@ -165,11 +187,23 @@ export default function App() {
   async function handleBatchFavorite(ids: string[], next: boolean) {
     if (ids.length === 0) return;
     const results = await Promise.allSettled(ids.map((id) => api.setFavorite(id, next)));
-    const failed = results.filter((r) => r.status === 'rejected').length;
+    const patches = new Map<string, MailFlagPatch>();
+    let failed = 0;
+    for (const result of results) {
+      if (result.status === 'fulfilled') {
+        patches.set(result.value.id, { isFavorite: result.value.isFavorite });
+      } else {
+        failed += 1;
+      }
+    }
     if (failed > 0) toast.error(`Failed to update ${failed} of ${ids.length} message(s)`);
     setSelectedIds(new Set());
-    refetch();
-    syncDetail(ids);
+    if (patches.size === 0) return;
+    patchItems(patches);
+    const open = latest.current.selectedId;
+    const openPatch = open ? patches.get(open) : undefined;
+    if (open && openPatch) detail.patch(open, openPatch);
+    if (latest.current.favoriteOnly && !next) refetch();
   }
 
   // Delete one or many mails (already confirmed by the list's dialog).
@@ -185,16 +219,10 @@ export default function App() {
     refetch();
   }
 
-  // Requests may finish after the user opened another mail or toggled "Show spam",
+  // Requests may finish after the user opened another mail or toggled filters,
   // so their handlers read the current values instead of the captured ones.
-  const latest = useRef({ selectedId, includeSpam });
-  latest.current = { selectedId, includeSpam };
-
-  /** Refetch the open mail if it is one of `ids`, which changed from the list. */
-  function syncDetail(ids: string[]) {
-    const open = latest.current.selectedId;
-    if (open && ids.includes(open)) setDetailVersion((v) => v + 1);
-  }
+  const latest = useRef({ selectedId, includeSpam, favoriteOnly });
+  latest.current = { selectedId, includeSpam, favoriteOnly };
 
   // A single mail left the list — deleted from the reading pane's own confirm
   // dialog, or moved to spam while spam is hidden.
@@ -215,8 +243,8 @@ export default function App() {
       handleRemoved(id);
       return;
     }
-    refetch();
-    syncDetail([id]);
+    patchItem(id, { isSpam });
+    detail.patch(id, { isSpam });
   }
 
   // On mobile the two panes swap; which one shows follows the open mail, so
@@ -268,7 +296,7 @@ export default function App() {
           <MailList
             items={items}
             total={total}
-            page={page}
+            page={effectivePage}
             pageSize={PAGE_SIZE}
             selectedId={selectedId}
             activeIndex={activeIndex}
@@ -299,7 +327,7 @@ export default function App() {
             onRetry={refetch}
             onOpen={openIndex}
             onActiveIndexChange={setActiveIndex}
-            onPageChange={setPage}
+            onPageChange={(nextPage) => setPageState({ page: nextPage, filterKey })}
             onToggleFavorite={handleToggleFavorite}
             onDeleteMany={handleDeleteMany}
             onSpamChanged={handleSpamChanged}
@@ -337,11 +365,15 @@ export default function App() {
           <div className="min-h-0 min-w-0 flex-1">
             <MailDetailPane
               id={selectedId}
-              version={detailVersion}
+              data={detail.data}
+              isLoading={detail.isLoading}
+              isError={detail.isError}
+              errorMessage={detail.errorMessage}
+              onRetry={detail.reload}
               showRemoteImages={settings.showRemoteImages}
               isMobile={isMobile}
               onBack={() => setSelectedId(null)}
-              onFavoriteChanged={refetch}
+              onFavoriteChanged={handleFavoriteChanged}
               onDeleted={handleRemoved}
               onSpamChanged={handleSpamChanged}
             />
