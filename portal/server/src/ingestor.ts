@@ -60,24 +60,15 @@ export function isIngestRunning(): boolean {
   return isRunning;
 }
 
-/** Result of one ingest pass. */
-export interface IngestPassResult {
-  /** New mail rows inserted this pass. */
-  processed: number;
-  /** Objects seen in the inbox listing this pass (drives the poll cadence). */
-  listed: number;
-}
-
 /**
  * Run one ingest pass over the whole inbox backlog. Debounced: if a pass is
- * already running this returns immediately with processed=0. Per-object errors
- * are contained (routed to dead/) so one bad message can't abort the pass.
- * Throws only on LIST-level infra failures, which the poller backs off on.
+ * already running this returns immediately. Per-object errors are contained
+ * (routed to dead/) so one bad message can't abort the pass. Throws only on
+ * LIST-level infra failures, which the poller backs off on.
  */
-export async function runIngestPass(): Promise<IngestPassResult> {
-  if (isRunning) return { processed: 0, listed: 0 };
+export async function runIngestPass(): Promise<void> {
+  if (isRunning) return;
   isRunning = true;
-  let processed = 0;
   let listed = 0;
   try {
     // Load the rules once per pass (not per object) — the set is small and
@@ -93,7 +84,7 @@ export async function runIngestPass(): Promise<IngestPassResult> {
     listed = objects.length;
     for (const obj of objects) {
       try {
-        if (await processObject(obj, rules)) processed++;
+        await processObject(obj, rules);
       } catch (err) {
         console.error(`[ingest] object failed, moving to dead/: ${obj.key}`, err);
         try {
@@ -110,14 +101,13 @@ export async function runIngestPass(): Promise<IngestPassResult> {
   // ceiling when the inbox comes up empty. Every caller (poll / manual "Fetch
   // now" / Worker signal) funnels through here, so the ladder stays coherent.
   idleStreak = listed > 0 ? 0 : idleStreak + 1;
-  return { processed, listed };
 }
 
-/** Process one inbox object. Returns true if a new mail row was inserted. */
+/** Process one inbox object. */
 async function processObject(
   obj: InboxObject,
   rules: readonly MailRule[],
-): Promise<boolean> {
+): Promise<void> {
   // 1. Idempotency: if this r2_key is already stored, just clean up the object.
   const existing = await db
     .select({ id: mails.id })
@@ -126,20 +116,20 @@ async function processObject(
     .limit(1);
   if (existing.length > 0) {
     await deleteObject(obj.key);
-    return false;
+    return;
   }
 
   // 2. Size cap (from the listing) — reject oversized without downloading.
   if (obj.size > config.maxMailBytes) {
     await copyToDead(obj.key);
-    return false;
+    return;
   }
 
   // 3. Fetch bytes + envelope metadata (authoritative to/from).
   const { body, metadata } = await getObject(obj.key);
   if (body.length > config.maxMailBytes) {
     await copyToDead(obj.key);
-    return false;
+    return;
   }
 
   // 4. Parse in isolation (timeout-bounded).
@@ -197,7 +187,7 @@ async function processObject(
 
   if (inserted.length === 0) {
     await deleteObject(obj.key);
-    return false;
+    return;
   }
   const mailId = inserted[0].id;
 
@@ -226,7 +216,6 @@ async function processObject(
 
   // 8. Commit is durable — remove the object (AC3).
   await deleteObject(obj.key);
-  return true;
 }
 
 let consecutiveErrors = 0;

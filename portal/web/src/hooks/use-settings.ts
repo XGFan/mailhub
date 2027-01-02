@@ -7,7 +7,6 @@ const DEFAULT_SETTINGS: PortalSettings = { showRemoteImages: false };
 
 export interface SettingsState {
   settings: PortalSettings;
-  isLoading: boolean;
   setShowRemoteImages: (value: boolean) => void;
 }
 
@@ -18,7 +17,6 @@ export interface SettingsState {
  */
 export function useSettings(): SettingsState {
   const [settings, setSettings] = useState<PortalSettings>(DEFAULT_SETTINGS);
-  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -27,8 +25,7 @@ export function useSettings(): SettingsState {
       .then((s) => setSettings(s))
       .catch(() => {
         /* keep defaults when the backend is unavailable */
-      })
-      .finally(() => setIsLoading(false));
+      });
     return () => ctrl.abort();
   }, []);
 
@@ -46,5 +43,5 @@ export function useSettings(): SettingsState {
     [],
   );
 
-  return { settings, isLoading, setShowRemoteImages };
+  return { settings, setShowRemoteImages };
 }
