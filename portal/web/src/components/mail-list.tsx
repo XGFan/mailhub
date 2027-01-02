@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
+  ArrowLeftToLine,
+  ArrowRightToLine,
   ArrowUpDown,
   ChevronLeft,
   ChevronRight,
@@ -75,9 +77,13 @@ interface Props {
   onSelectAll: () => void;
   onClearSelection: () => void;
   onBatchFavorite: (ids: string[], next: boolean) => void;
-  // Collapse (desktop two-pane only).
+  // Collapse and resize (desktop two-pane only).
   canCollapse: boolean;
   onCollapse: () => void;
+  canNarrow: boolean;
+  canWiden: boolean;
+  onNarrow: () => void;
+  onWiden: () => void;
   // Status / data.
   isLoading: boolean;
   isError: boolean;
@@ -122,6 +128,10 @@ export function MailList(props: Props) {
     onBatchFavorite,
     canCollapse,
     onCollapse,
+    canNarrow,
+    canWiden,
+    onNarrow,
+    onWiden,
     isLoading,
     isError,
     errorMessage,
@@ -411,26 +421,57 @@ export function MailList(props: Props) {
         )}
       </div>
 
-      {/* Footer: collapse control (always, desktop) + pagination (when results exist) */}
+      {/* Footer: collapse & resize controls (always, desktop) + pagination (when results exist) */}
       {(canCollapse || (!isError && items.length > 0)) && (
         <div className="flex items-center gap-2 border-t border-joy-border px-2 py-2 text-xs text-joy-muted">
           {canCollapse && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Collapse list"
-              title="Collapse list"
-              onClick={onCollapse}
-            >
-              <PanelLeftClose className="size-4" />
-            </Button>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Collapse list"
+                title="Collapse list"
+                onClick={onCollapse}
+              >
+                <PanelLeftClose className="size-4" aria-hidden />
+              </Button>
+              <div
+                role="group"
+                aria-label="Resize message list"
+                className="flex items-center gap-1"
+              >
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Narrow message list"
+                  title="Narrow message list"
+                  disabled={!canNarrow}
+                  onClick={onNarrow}
+                >
+                  <ArrowLeftToLine aria-hidden />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Widen message list"
+                  title="Widen message list"
+                  disabled={!canWiden}
+                  onClick={onWiden}
+                >
+                  <ArrowRightToLine aria-hidden />
+                </Button>
+              </div>
+            </div>
           )}
           {!isError && items.length > 0 && (
             <>
-              <span className={cn('tabular-nums', !canCollapse && 'pl-2')}>
+              <span className={cn('min-w-0 truncate tabular-nums', !canCollapse && 'pl-2')}>
                 {startIdx}–{endIdx} of {total}
               </span>
-              <div className="ml-auto flex items-center gap-1">
+              <div className="ml-auto flex shrink-0 items-center gap-1">
                 <Button
                   variant="outline"
                   size="icon-sm"

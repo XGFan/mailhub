@@ -42,10 +42,12 @@ export default function App() {
   useThemeColor();
   const debouncedQuery = useDebouncedValue(rawQuery.trim(), 300);
   const { settings, setShowRemoteImages } = useSettings();
-  const { width, resizing, startResize, onSeparatorKeyDown } = useResizableWidth(
+  const { width, resizing, startResize, onSeparatorKeyDown, narrow, widen } = useResizableWidth(
     LIST_WIDTH_KEY,
     DEFAULT_LIST_WIDTH,
   );
+  const canNarrow = width > MIN_LIST_WIDTH;
+  const canWiden = width < MAX_LIST_WIDTH;
 
   const params = useMemo(
     () => ({
@@ -293,6 +295,10 @@ export default function App() {
             onBatchFavorite={handleBatchFavorite}
             canCollapse={!isMobile}
             onCollapse={toggleListCollapsed}
+            canNarrow={canNarrow}
+            canWiden={canWiden}
+            onNarrow={narrow}
+            onWiden={widen}
             isLoading={isLoading}
             isError={isError}
             errorMessage={errorMessage}

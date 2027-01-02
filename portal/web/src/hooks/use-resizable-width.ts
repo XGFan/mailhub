@@ -3,25 +3,44 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 /** Bounds for the draggable mail-list column (px). */
 export const MIN_LIST_WIDTH = 320;
 export const MAX_LIST_WIDTH = 720;
-/** Keyboard nudge step for the resize separator. */
-const NUDGE_STEP = 24;
+/** Step size (px) for keyboard nudging and single-pointer resize buttons. */
+export const NUDGE_STEP = 24;
 
-function clamp(n: number): number {
+export function clampListWidth(n: number): number {
   return Math.min(MAX_LIST_WIDTH, Math.max(MIN_LIST_WIDTH, Math.round(n)));
+}
+
+export function stepListWidth(width: number, delta: number): number {
+  return clampListWidth(width + delta);
+}
+
+export function readStoredWidth(storageKey: string, fallback: number): number {
+  try {
+    const raw = globalThis.localStorage?.getItem(storageKey);
+    const n = raw ? Number(raw) : Number.NaN;
+    return Number.isFinite(n) ? clampListWidth(n) : clampListWidth(fallback);
+  } catch {
+    return clampListWidth(fallback);
+  }
+}
+
+export function writeStoredWidth(storageKey: string, width: number): void {
+  try {
+    globalThis.localStorage?.setItem(storageKey, String(clampListWidth(width)));
+  } catch {
+    // Private mode / disabled storage — the in-memory width still applies.
+  }
 }
 
 /**
  * A persisted, pointer-draggable width for the mail-list column. The separator
  * calls `startResize` on pointer-down (window listeners then track the drag) and
- * `nudge` on arrow keys for keyboard accessibility; the width is written back to
- * localStorage whenever a drag settles.
+ * `onSeparatorKeyDown` on arrow keys for keyboard accessibility; `narrow` and
+ * `widen` expose single-pointer step controls; the width is written back to
+ * localStorage whenever a drag settles or a step completes.
  */
 export function useResizableWidth(storageKey: string, fallback: number) {
-  const [width, setWidth] = useState<number>(() => {
-    const raw = globalThis.localStorage?.getItem(storageKey);
-    const n = raw ? Number(raw) : Number.NaN;
-    return Number.isFinite(n) ? clamp(n) : fallback;
-  });
+  const [width, setWidth] = useState<number>(() => readStoredWidth(storageKey, fallback));
   const [resizing, setResizing] = useState(false);
   const start = useRef({ x: 0, w: fallback });
 
@@ -35,26 +54,34 @@ export function useResizableWidth(storageKey: string, fallback: number) {
   );
 
   const nudge = useCallback((delta: number) => {
-    setWidth((w) => clamp(w + delta));
+    setWidth((w) => stepListWidth(w, delta));
   }, []);
+
+  const narrow = useCallback(() => {
+    nudge(-NUDGE_STEP);
+  }, [nudge]);
+
+  const widen = useCallback(() => {
+    nudge(NUDGE_STEP);
+  }, [nudge]);
 
   const onSeparatorKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        nudge(-NUDGE_STEP);
+        narrow();
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        nudge(NUDGE_STEP);
+        widen();
       }
     },
-    [nudge],
+    [narrow, widen],
   );
 
   useEffect(() => {
     if (!resizing) return;
     function onMove(e: PointerEvent) {
-      setWidth(clamp(start.current.w + (e.clientX - start.current.x)));
+      setWidth(clampListWidth(start.current.w + (e.clientX - start.current.x)));
     }
     function onUp() {
       setResizing(false);
@@ -74,12 +101,8 @@ export function useResizableWidth(storageKey: string, fallback: number) {
   // Persist the settled width (never mid-drag) — best-effort, ignore storage errors.
   useEffect(() => {
     if (resizing) return;
-    try {
-      globalThis.localStorage?.setItem(storageKey, String(width));
-    } catch {
-      // Private mode / disabled storage — the in-memory width still applies.
-    }
+    writeStoredWidth(storageKey, width);
   }, [resizing, width, storageKey]);
 
-  return { width, resizing, startResize, onSeparatorKeyDown };
+  return { width, resizing, startResize, onSeparatorKeyDown, narrow, widen };
 }
