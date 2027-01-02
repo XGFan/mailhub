@@ -319,7 +319,14 @@ export function MailDetailPane({
           {hasHtml ? (
             <MailHtmlView html={data.htmlSanitized as string} allowRemote={allowRemote} subject={data.subject} />
           ) : (
-            <ScrollArea className="h-full">
+            <ScrollArea
+              className="h-full"
+              viewportProps={{
+                tabIndex: 0,
+                role: 'region',
+                'aria-label': data.subject ? `Message: ${data.subject}` : 'Message content',
+              }}
+            >
               <div className="px-5 py-4">
                 {data.textBody ? (
                   <pre className="whitespace-pre-wrap break-words font-sans text-md text-joy-fg">

@@ -6,8 +6,14 @@ import { cn } from "@/lib/utils"
 function ScrollArea({
   className,
   children,
+  viewportProps,
   ...props
-}: React.ComponentProps<typeof ScrollAreaPrimitive.Root>) {
+}: React.ComponentProps<typeof ScrollAreaPrimitive.Root> & {
+  viewportProps?: React.ComponentProps<typeof ScrollAreaPrimitive.Viewport>
+}) {
+  const { className: viewportClassName, ...restViewportProps } =
+    viewportProps ?? {}
+
   return (
     <ScrollAreaPrimitive.Root
       data-slot="scroll-area"
@@ -20,7 +26,11 @@ function ScrollArea({
         // wrapper. A table box grows to fit its content, so wide children (a long
         // unbroken subject) widened the pane instead of truncating; as a block it
         // is pinned to the viewport width and `truncate`/`min-w-0` work again.
-        className="size-full rounded-[inherit] transition-colors outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-joy-focus [&>div]:!block"
+        className={cn(
+          "size-full rounded-[inherit] transition-colors outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-joy-focus [&>div]:!block",
+          viewportClassName
+        )}
+        {...restViewportProps}
       >
         {children}
       </ScrollAreaPrimitive.Viewport>
