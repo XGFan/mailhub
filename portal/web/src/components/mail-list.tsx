@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { MailListItem, MailSort, SearchField } from '@mailhub/shared';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -218,14 +219,12 @@ export function MailList(props: Props) {
       <div className="flex items-center gap-1.5 border-b border-joy-border px-3 py-2">
         {selectionMode ? (
           <>
-            <input
-              type="checkbox"
+            <Checkbox
               checked={allChecked}
-              onChange={() => (allChecked ? onClearSelection() : onSelectAll())}
+              onCheckedChange={() => (allChecked ? onClearSelection() : onSelectAll())}
               aria-label="Select all on this page"
-              className="ml-1 size-4 accent-joy-accent outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
             />
-            <span className="ml-1 text-xs font-medium text-joy-fg tabular-nums" aria-live="polite">
+            <span className="text-xs font-medium text-joy-fg tabular-nums" aria-live="polite">
               {selectedIds.size} selected
             </span>
             <div className="ml-auto flex items-center gap-1">

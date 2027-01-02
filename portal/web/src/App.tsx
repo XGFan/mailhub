@@ -319,11 +319,16 @@ export default function App() {
             tabIndex={0}
             onPointerDown={startResize}
             onKeyDown={onSeparatorKeyDown}
-            className={cn(
-              'w-1 shrink-0 cursor-col-resize bg-transparent transition-colors outline-none hover:bg-joy-accent/50 focus-visible:bg-joy-focus focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-0 focus-visible:outline-joy-focus',
-              resizing && 'bg-joy-accent',
-            )}
-          />
+            className="group/sep relative z-10 -mx-2.5 flex w-6 shrink-0 cursor-col-resize items-stretch justify-center bg-transparent outline-none"
+          >
+            <span
+              aria-hidden
+              className={cn(
+                'w-1 transition-colors group-hover/sep:bg-joy-accent/50 group-focus-visible/sep:bg-joy-focus group-focus-visible/sep:outline-2 group-focus-visible/sep:outline-solid group-focus-visible/sep:outline-offset-0 group-focus-visible/sep:outline-joy-focus',
+                resizing && 'bg-joy-accent',
+              )}
+            />
+          </div>
         )}
 
         <section
