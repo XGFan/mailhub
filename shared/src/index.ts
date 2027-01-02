@@ -148,11 +148,6 @@ export const IngestRunResponseSchema = z
     alreadyRunning: z.boolean().meta({
       description: 'A pass was already running, so this call started nothing.',
     }),
-    processed: z
-      .number()
-      .int()
-      .optional()
-      .meta({ description: 'Number of messages processed, when known.' }),
   })
   .meta({ id: 'IngestRunResponse' });
 export type IngestRunResponse = z.infer<typeof IngestRunResponseSchema>;

@@ -64,7 +64,7 @@ export async function listInbox(): Promise<InboxObject[]> {
 /** Fetch an object's bytes plus its (lowercased) user metadata. */
 export async function getObject(
   key: string,
-): Promise<{ body: Buffer; metadata: Record<string, string>; contentLength: number }> {
+): Promise<{ body: Buffer; metadata: Record<string, string> }> {
   const res = await s3.send(
     new GetObjectCommand({ Bucket: config.r2Bucket, Key: key }),
   );
@@ -72,7 +72,6 @@ export async function getObject(
   return {
     body: Buffer.from(bytes),
     metadata: res.Metadata ?? {},
-    contentLength: res.ContentLength ?? bytes.byteLength,
   };
 }
 

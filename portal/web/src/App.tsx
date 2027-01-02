@@ -105,12 +105,6 @@ export default function App() {
       const res = await api.runIngest();
       if (res.alreadyRunning) {
         toast.info('A fetch is already running…');
-      } else if (typeof res.processed === 'number') {
-        toast.success(
-          res.processed > 0
-            ? `Fetched ${res.processed} new message${res.processed === 1 ? '' : 's'}`
-            : 'No new mail',
-        );
       } else {
         toast.success('Fetch started');
       }
