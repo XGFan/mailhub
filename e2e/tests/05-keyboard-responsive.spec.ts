@@ -88,6 +88,75 @@ test('Backspace while typing in search never opens the delete dialog', async ({ 
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('keys pressed in a row menu do not reach the list', async ({ page }) => {
+  await page.goto('/');
+  const row = rows(page).nth(1);
+  await row.hover();
+  await row.getByRole('button', { name: 'More actions' }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Star' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(row.getByRole('button', { name: 'Unstar' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/#\/mail\//);
+});
+
+test('Delete on a row button does not delete the active row', async ({ page }) => {
+  await page.goto('/');
+  const row = rows(page).nth(1);
+  await row.hover();
+  const more = row.getByRole('button', { name: 'More actions' });
+  await more.click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  // Escape closes the menu and puts the focus back on the row's button.
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Delete');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('clicking a control in a row makes that row the active one', async ({ page }) => {
+  // Newest first: rows 0, 1 and 2 are c, b and a.
+  const a = await seedMail({ subjectText: 'Clicked row a' });
+  const b = await seedMail({ subjectText: 'Clicked row b' });
+  const c = await seedMail({ subjectText: 'Clicked row c' });
+  await page.goto('/');
+  await expect(rows(page).nth(0)).toContainText(c.token);
+
+  // The star does not open the mail, but the arrow keys continue from its row.
+  await rowByToken(page, b.token).getByRole('button', { name: 'Star' }).click();
+  await expect(page).not.toHaveURL(/#\/mail\//);
+  await page.keyboard.press('ArrowDown');
+  await page.locator('[role="listbox"]').focus();
+  await page.keyboard.press('Delete');
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+
+  await expect(rowByToken(page, a.token)).toHaveCount(0);
+  await expect(rowByToken(page, b.token)).toBeVisible();
+  await expect(rowByToken(page, c.token)).toBeVisible();
+});
+
+test('Delete on a row checkbox deletes the selection', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Select messages' }).click();
+  await rows(page).nth(0).getByRole('checkbox').click();
+  await rows(page).nth(1).getByRole('checkbox').click();
+  await page.keyboard.press('Delete');
+  await expect(page.getByRole('dialog').getByText('Delete 2 messages?')).toBeVisible();
+});
+
+test('Space on a focused row checkbox toggles that row', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Select messages' }).click();
+  await rows(page).nth(1).getByRole('checkbox').focus();
+  await page.keyboard.press('Space');
+  await expect(rows(page).nth(1).getByRole('checkbox')).toBeChecked();
+  await expect(rows(page).nth(0).getByRole('checkbox')).not.toBeChecked();
+});
+
 test('AC13: two-pane layout on desktop (≥1024px)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');

@@ -147,6 +147,14 @@ export function MailList(props: Props) {
 
   function handleKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
     if (items.length === 0) return;
+    const target = e.target as HTMLElement;
+    // React also bubbles keys pressed in a row's menu (a portal) up to here.
+    if (!e.currentTarget.contains(target)) return;
+    // A row's own buttons and checkbox handle Enter and Space themselves.
+    if ((e.key === 'Enter' || e.key === ' ') && target.closest('button, input')) return;
+    // The active row may not be the button's row, so Delete there could hit another
+    // mail. On a checkbox it still deletes the selection.
+    if ((e.key === 'Delete' || e.key === 'Backspace') && target.closest('button')) return;
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
@@ -399,8 +407,17 @@ export function MailList(props: Props) {
                     selectionMode={selectionMode}
                     isChecked={selectedIds.has(item.id)}
                     onClick={() => onOpen(index)}
-                    onToggleSelect={() => onToggleSelect(item.id)}
-                    onToggleFavorite={onToggleFavorite}
+                    // WebKit focuses the row, not the button, when a row's button is
+                    // clicked, so Delete acts on the active row: make it this one.
+                    // Not in onClickCapture: that re-render undoes the checkbox.
+                    onToggleSelect={() => {
+                      onActiveIndexChange(index);
+                      onToggleSelect(item.id);
+                    }}
+                    onToggleFavorite={(id, next) => {
+                      onActiveIndexChange(index);
+                      onToggleFavorite(id, next);
+                    }}
                     onRequestDelete={(m) => setPendingDelete([m])}
                     onSpamChanged={onSpamChanged}
                   />
