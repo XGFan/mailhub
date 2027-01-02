@@ -6,6 +6,7 @@ import { ApiError, api } from '@/lib/api';
 import { useDebouncedValue } from '@/hooks/use-debounce';
 import { useIsMobile } from '@/hooks/use-media-query';
 import { useMailSearch } from '@/hooks/use-mail-search';
+import { usePaneFocusRestoration } from '@/hooks/use-pane-focus';
 import { useSelectedMail } from '@/hooks/use-selected-mail';
 import { MAX_LIST_WIDTH, MIN_LIST_WIDTH, useResizableWidth } from '@/hooks/use-resizable-width';
 import { useSettings } from '@/hooks/use-settings';
@@ -63,6 +64,26 @@ export default function App() {
   const { data, isLoading, isError, errorMessage, refetch } = useMailSearch(params);
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
+
+  // On mobile the two panes swap; which one shows follows the open mail, so
+  // browser Back (which clears the hash) lands on the list like the Back button.
+  const showList = !isMobile || selectedId === null;
+  const showDetail = !isMobile || selectedId !== null;
+  const desktopCollapsed = !isMobile && listCollapsed;
+
+  const {
+    listRef,
+    searchInputRef,
+    detailBackRef,
+    expandListButtonRef,
+    requestListFocusAfterRemoval,
+  } = usePaneFocusRestoration({
+    selectedId,
+    isMobile,
+    desktopCollapsed,
+    itemCount: items.length,
+    isLoading,
+  });
 
   // Reset to the first page whenever the query or filters change.
   useEffect(() => {
@@ -182,6 +203,7 @@ export default function App() {
     if (failed > 0) toast.error(`Failed to delete ${failed} message${failed === 1 ? '' : 's'}`);
     if (selectedId && ids.includes(selectedId)) setSelectedId(null);
     setSelectedIds(new Set());
+    if (ok > 0) requestListFocusAfterRemoval();
     refetch();
   }
 
@@ -206,6 +228,7 @@ export default function App() {
       next.delete(id);
       return next;
     });
+    requestListFocusAfterRemoval();
     refetch();
   }
 
@@ -218,12 +241,6 @@ export default function App() {
     refetch();
     syncDetail([id]);
   }
-
-  // On mobile the two panes swap; which one shows follows the open mail, so
-  // browser Back (which clears the hash) lands on the list like the Back button.
-  const showList = !isMobile || selectedId === null;
-  const showDetail = !isMobile || selectedId !== null;
-  const desktopCollapsed = !isMobile && listCollapsed;
 
   return (
     // `overflow-hidden` keeps the document itself from ever scrolling sideways:
@@ -244,6 +261,7 @@ export default function App() {
         {desktopCollapsed && (
           <div className="flex w-10 shrink-0 flex-col items-center justify-end border-r border-joy-border bg-joy-bg-subtle py-2">
             <button
+              ref={expandListButtonRef}
               type="button"
               onClick={toggleListCollapsed}
               aria-label="Expand list"
@@ -303,6 +321,9 @@ export default function App() {
             onToggleFavorite={handleToggleFavorite}
             onDeleteMany={handleDeleteMany}
             onSpamChanged={handleSpamChanged}
+            listRef={listRef}
+            searchInputRef={searchInputRef}
+            onRestoreListFocus={requestListFocusAfterRemoval}
           />
         </section>
 
@@ -344,6 +365,8 @@ export default function App() {
               onFavoriteChanged={refetch}
               onDeleted={handleRemoved}
               onSpamChanged={handleSpamChanged}
+              backButtonRef={detailBackRef}
+              onRestoreListFocus={requestListFocusAfterRemoval}
             />
           </div>
         </section>

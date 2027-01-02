@@ -6,7 +6,9 @@ import { normalizeBlockValue, validateBlockValue } from '@/lib/block-rules';
 import { useBlockRules, type BlockRulesState } from '@/hooks/use-block-rules';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
+import { LiveRegion } from '@/components/ui/live-region';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
@@ -156,57 +158,74 @@ function BlockRulesSection({ state }: { state: BlockRulesState }) {
           </ToggleGroupItem>
         </ToggleGroup>
         {/* Wraps as one unit, so Add never ends up alone on a line. */}
-        <div className="flex min-w-60 flex-1 items-center gap-2">
-          <Input
-            value={value}
-            onChange={(e) => {
-              setValue(e.target.value);
-              setFormError(null);
-            }}
-            placeholder={ruleType === 'domain' ? 'example.com' : 'name@example.com'}
-            aria-label="Address or domain"
-            aria-invalid={formError ? true : undefined}
-            className="flex-1"
-          />
-          <Button type="submit" disabled={submitting || !value.trim()}>
-            Add
-          </Button>
-        </div>
-      </form>
-      {formError && <p className="text-xs text-joy-err-text">{formError}</p>}
-
-      {isLoading ? (
-        <p className="text-xs text-joy-muted">Loading…</p>
-      ) : error ? (
-        <p className="text-xs text-joy-err-text">{error}</p>
-      ) : rules.length === 0 ? (
-        <p className="text-xs text-joy-muted">No rules yet.</p>
-      ) : (
-        <ul className="divide-y divide-joy-border">
-          {rules.map((rule) => (
-            <li
-              key={rule.id}
-              className="flex min-h-(--joy-row) items-center gap-2 py-1 text-sm"
-            >
-              <Badge variant={rule.action === 'allow' ? 'ok' : 'secondary'}>
-                {rule.action === 'allow' ? 'Allow' : 'Block'} · {RULE_TYPE_LABELS[rule.ruleType]}
-              </Badge>
-              <span className="min-w-0 flex-1 truncate text-joy-fg" title={rule.value}>
-                {rule.value}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Remove rule ${rule.value}`}
-                className="shrink-0 text-joy-muted hover:text-joy-err-text"
-                onClick={() => void handleRemove(rule.id)}
-              >
-                <Trash2 className="size-4" />
+        <FormField error={formError} className="min-w-60 flex-1 space-y-1.5">
+          {(field) => (
+            <div className="flex items-center gap-2">
+              <Input
+                {...field}
+                value={value}
+                onChange={(e) => {
+                  setValue(e.target.value);
+                  setFormError(null);
+                }}
+                placeholder={ruleType === 'domain' ? 'example.com' : 'name@example.com'}
+                aria-label="Address or domain"
+                className="flex-1"
+              />
+              <Button type="submit" disabled={submitting || !value.trim()}>
+                Add
               </Button>
-            </li>
-          ))}
-        </ul>
+            </div>
+          )}
+        </FormField>
+      </form>
+
+      <LiveRegion
+        as="p"
+        srOnly={!isLoading}
+        className={isLoading ? 'text-xs text-joy-muted' : undefined}
+      >
+        {isLoading ? 'Loading…' : ''}
+      </LiveRegion>
+      <LiveRegion
+        as="p"
+        politeness="assertive"
+        srOnly={isLoading || !error}
+        className={!isLoading && error ? 'text-xs text-joy-err-text' : undefined}
+      >
+        {!isLoading && error ? error : ''}
+      </LiveRegion>
+
+      {!isLoading && !error && (
+        rules.length === 0 ? (
+          <p className="text-xs text-joy-muted">No rules yet.</p>
+        ) : (
+          <ul className="divide-y divide-joy-border">
+            {rules.map((rule) => (
+              <li
+                key={rule.id}
+                className="flex min-h-(--joy-row) items-center gap-2 py-1 text-sm"
+              >
+                <Badge variant={rule.action === 'allow' ? 'ok' : 'secondary'}>
+                  {rule.action === 'allow' ? 'Allow' : 'Block'} · {RULE_TYPE_LABELS[rule.ruleType]}
+                </Badge>
+                <span className="min-w-0 flex-1 truncate text-joy-fg" title={rule.value}>
+                  {rule.value}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Remove rule ${rule.value}`}
+                  className="shrink-0 text-joy-muted hover:text-joy-err-text"
+                  onClick={() => void handleRemove(rule.id)}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )
       )}
     </div>
   );
@@ -241,24 +260,32 @@ function ApiKeySection({ onSaved }: { onSaved: () => void }) {
           header. Needed only when the server has API keys enabled; leave blank otherwise.
         </p>
       </div>
-      <form onSubmit={handleSave} className="flex items-center gap-2">
-        <Input
-          id="api-key"
-          type="password"
-          value={key}
-          onChange={(e) => {
-            setKey(e.target.value);
-            setSaved(false);
-          }}
-          placeholder="Paste your API key"
-          autoComplete="off"
-          className="flex-1"
-        />
-        <Button type="submit">
-          Save
-        </Button>
-      </form>
-      {saved && <p className="text-xs text-joy-ok-text">Saved.</p>}
+      <div>
+        <form onSubmit={handleSave} className="flex items-center gap-2">
+          <Input
+            id="api-key"
+            type="password"
+            value={key}
+            onChange={(e) => {
+              setKey(e.target.value);
+              setSaved(false);
+            }}
+            placeholder="Paste your API key"
+            autoComplete="off"
+            className="flex-1"
+          />
+          <Button type="submit">
+            Save
+          </Button>
+        </form>
+        <LiveRegion
+          as="p"
+          srOnly={!saved}
+          className={saved ? 'mt-2 text-xs text-joy-ok-text' : undefined}
+        >
+          {saved ? 'Saved.' : ''}
+        </LiveRegion>
+      </div>
     </div>
   );
 }

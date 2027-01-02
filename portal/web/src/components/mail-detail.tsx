@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   ArrowLeft,
   Ban,
@@ -55,6 +55,10 @@ interface Props {
   onDeleted: (id: string) => void;
   /** Called after this mail moved to or out of spam. */
   onSpamChanged: (id: string, isSpam: boolean) => void;
+  /** Optional ref attached to the mobile Back button for focus restoration. */
+  backButtonRef?: RefObject<HTMLButtonElement | null>;
+  /** Called when the delete confirmation dialog closes after deleting the open message. */
+  onRestoreListFocus?: () => void;
 }
 
 export function MailDetailPane({
@@ -66,6 +70,8 @@ export function MailDetailPane({
   onFavoriteChanged,
   onDeleted,
   onSpamChanged,
+  backButtonRef,
+  onRestoreListFocus,
 }: Props) {
   const { data, isStale, isLoading, isError, errorMessage, reload } = useMailDetail(id, version);
   const [remoteOverride, setRemoteOverride] = useState(false);
@@ -73,6 +79,7 @@ export function MailDetailPane({
   const [favoriteOverride, setFavoriteOverride] = useState<boolean | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const deletedOnCloseRef = useRef(false);
 
   // Reset per-message overrides whenever a new message opens.
   useEffect(() => {
@@ -121,12 +128,14 @@ export function MailDetailPane({
     try {
       await api.deleteMail(data.id);
       toast.success('Message deleted');
+      deletedOnCloseRef.current = true;
+      setConfirmOpen(false);
       onDeleted(data.id);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Failed to delete message');
+      setConfirmOpen(false);
     } finally {
       setDeleting(false);
-      setConfirmOpen(false);
     }
   }
 
@@ -134,7 +143,7 @@ export function MailDetailPane({
 
   if (isLoading) {
     return (
-      <Frame isMobile={isMobile} onBack={onBack}>
+      <Frame isMobile={isMobile} onBack={onBack} backButtonRef={backButtonRef}>
         <DetailSkeleton />
       </Frame>
     );
@@ -142,7 +151,7 @@ export function MailDetailPane({
 
   if (isError || !data) {
     return (
-      <Frame isMobile={isMobile} onBack={onBack}>
+      <Frame isMobile={isMobile} onBack={onBack} backButtonRef={backButtonRef}>
         <ErrorState message={errorMessage} onRetry={reload} />
       </Frame>
     );
@@ -156,7 +165,7 @@ export function MailDetailPane({
   const hasHtml = Boolean(data.htmlSanitized);
 
   return (
-    <Frame isMobile={isMobile} onBack={onBack}>
+    <Frame isMobile={isMobile} onBack={onBack} backButtonRef={backButtonRef}>
       <div className="flex h-full min-h-0 flex-col">
         {/* Header */}
         <div className="space-y-3 border-b border-joy-border px-5 py-4">
@@ -344,7 +353,16 @@ export function MailDetailPane({
       </div>
 
       <Dialog open={confirmOpen} onOpenChange={(open) => !deleting && setConfirmOpen(open)}>
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent
+          className="sm:max-w-sm"
+          onCloseAutoFocus={(event) => {
+            if (deletedOnCloseRef.current) {
+              event.preventDefault();
+              deletedOnCloseRef.current = false;
+              onRestoreListFocus?.();
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Delete this message?</DialogTitle>
             <DialogDescription>
@@ -370,16 +388,18 @@ function Frame({
   children,
   isMobile,
   onBack,
+  backButtonRef,
 }: {
   children: ReactNode;
   isMobile: boolean;
   onBack: () => void;
+  backButtonRef?: RefObject<HTMLButtonElement | null>;
 }) {
   return (
     <article className="flex h-full min-h-0 flex-col" aria-label="Message">
       {isMobile && (
         <div className="flex items-center border-b border-joy-border px-2 py-2">
-          <Button variant="ghost" size="sm" onClick={onBack}>
+          <Button ref={backButtonRef} variant="ghost" size="sm" onClick={onBack}>
             <ArrowLeft className="size-4" /> Back
           </Button>
         </div>

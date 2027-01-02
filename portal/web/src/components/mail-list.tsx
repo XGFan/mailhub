@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import {
   ArrowUpDown,
   ChevronLeft,
@@ -33,6 +33,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { LiveRegion } from '@/components/ui/live-region';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { MailListRow } from '@/components/mail-list-item';
 import { EmptyInboxState, ErrorState, ListSkeleton, NoResultsState } from '@/components/states';
@@ -91,6 +92,12 @@ interface Props {
   onDeleteMany: (ids: string[]) => Promise<void>;
   /** A row's menu moved that mail to or out of spam. */
   onSpamChanged: (id: string, isSpam: boolean) => void;
+  /** Optional ref attached to the `role="listbox"` container for focus restoration. */
+  listRef?: RefObject<HTMLDivElement | null>;
+  /** Optional ref attached to the search input for empty-state focus restoration. */
+  searchInputRef?: RefObject<HTMLInputElement | null>;
+  /** Called after the delete confirmation dialog closes following a confirmed delete. */
+  onRestoreListFocus?: () => void;
 }
 
 export function MailList(props: Props) {
@@ -132,9 +139,14 @@ export function MailList(props: Props) {
     onToggleFavorite,
     onDeleteMany,
     onSpamChanged,
+    listRef: externalListRef,
+    searchInputRef,
+    onRestoreListFocus,
   } = props;
 
-  const listRef = useRef<HTMLDivElement>(null);
+  const internalListRef = useRef<HTMLDivElement>(null);
+  const listRef = externalListRef ?? internalListRef;
+  const deletedOnCloseRef = useRef(false);
   // Mails queued for the confirm dialog (one from a row menu, or the selection).
   const [pendingDelete, setPendingDelete] = useState<MailListItem[] | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -197,6 +209,7 @@ export function MailList(props: Props) {
     setDeleting(true);
     try {
       await onDeleteMany(pendingDelete.map((m) => m.id));
+      deletedOnCloseRef.current = true;
       setPendingDelete(null);
     } finally {
       setDeleting(false);
@@ -279,6 +292,7 @@ export function MailList(props: Props) {
                 className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-joy-muted"
               />
               <Input
+                ref={searchInputRef}
                 type="search"
                 value={rawQuery}
                 onChange={(e) => onQueryChange(e.target.value)}
@@ -427,9 +441,9 @@ export function MailList(props: Props) {
           )}
           {!isError && items.length > 0 && (
             <>
-              <span className={cn('tabular-nums', !canCollapse && 'pl-2')}>
+              <LiveRegion as="span" className={cn('tabular-nums', !canCollapse && 'pl-2')}>
                 {startIdx}–{endIdx} of {total}
-              </span>
+              </LiveRegion>
               <div className="ml-auto flex items-center gap-1">
                 <Button
                   variant="outline"
@@ -463,7 +477,16 @@ export function MailList(props: Props) {
         open={pendingDelete !== null}
         onOpenChange={(open) => !deleting && !open && setPendingDelete(null)}
       >
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent
+          className="sm:max-w-sm"
+          onCloseAutoFocus={(event) => {
+            if (deletedOnCloseRef.current) {
+              event.preventDefault();
+              deletedOnCloseRef.current = false;
+              onRestoreListFocus?.();
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>
               {pendingDelete && pendingDelete.length > 1
