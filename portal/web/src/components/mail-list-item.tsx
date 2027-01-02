@@ -11,6 +11,7 @@ import {
 import type { MailListItem } from '@mailhub/shared';
 import { Highlight } from '@/components/highlight';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -91,13 +92,15 @@ export function MailListRow({
       )}
     >
       {selectionMode && (
-        <input
-          type="checkbox"
+        <Checkbox
           checked={isChecked}
-          onChange={onToggleSelect}
+          onCheckedChange={onToggleSelect}
           onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === ' ') e.stopPropagation();
+          }}
           aria-label={`Select mail from ${display}`}
-          className="mt-2.5 size-4 shrink-0 accent-joy-accent outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-joy-focus"
+          className="mt-1.5 -ml-1"
         />
       )}
 
